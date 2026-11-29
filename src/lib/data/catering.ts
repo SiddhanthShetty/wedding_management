@@ -139,13 +139,13 @@ export async function getMealCounts(weddingId: string): Promise<Array<MealCounts
   if (!owner && !context.moduleAccess.guests) return null;
   const supabase = await createSupabaseServerClient();
   const [replies, households, functions] = await Promise.all([
-    supabase.from("family_replies").select("household_id,attending,guest_count,function_ids,dietary").eq("wedding_id", weddingId),
+    supabase.from("family_replies").select("household_id,attending,guest_count,function_ids,dietary,veg_count,nonveg_count").eq("wedding_id", weddingId),
     supabase.from("guest_households").select("id,invite_removed_at").eq("wedding_id", weddingId),
     supabase.from("functions").select("id,name,function_date,archived_at,status").eq("wedding_id", weddingId),
   ]);
   if ([replies, households, functions].some((result) => result.error)) fail("Could not load meal counts.");
   const removed = new Set((households.data ?? []).filter((row) => row.invite_removed_at).map((row) => String(row.id)));
   const active = (functions.data ?? []).filter((fn) => !fn.archived_at && fn.status !== "cancelled").sort((a, b) => String(a.function_date ?? "9999").localeCompare(String(b.function_date ?? "9999")));
-  const counts = mealsByFunction(active.map((fn) => String(fn.id)), ((replies.data ?? []) as Array<{ household_id: string; attending: boolean; guest_count: number; function_ids: string[]; dietary: string }>).filter((row) => !removed.has(String(row.household_id))));
+  const counts = mealsByFunction(active.map((fn) => String(fn.id)), ((replies.data ?? []) as Array<{ household_id: string; attending: boolean; guest_count: number; function_ids: string[]; dietary: string; veg_count: number | null; nonveg_count: number | null }>).filter((row) => !removed.has(String(row.household_id))));
   return active.map((fn, index) => ({ ...counts[index]!, name: String(fn.name), date: (fn.function_date as string | null) ?? null }));
 }

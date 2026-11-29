@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { resolveFunctionSchedule } from "../src/lib/planning/schedule";
 import { isTaskDueSoon, isTaskOverdue, wouldCreateDependencyCycle } from "../src/lib/planning/task-rules";
 import { compareSuppliers, filterSuppliers } from "../src/lib/planning/supplier-rules";
@@ -43,7 +44,9 @@ async function createTask(title: string, options: { weddingId?: string; function
 }
 
 beforeEach(async () => {
-  db = new PGlite();
+  // pgcrypto in the "extensions" schema, as on Supabase (the engagement RSVP migrations use it).
+  db = new PGlite({ extensions: { pgcrypto } });
+  await db.exec("create schema extensions;");
   await db.exec([
     "create role anon nologin;",
     "create role authenticated nologin;",
@@ -422,7 +425,7 @@ describe("per-function catering counts, guarantees and snapshots",()=>{
   it("counts families invited and people coming from family replies, with manual staff/vendor meals once",async()=>{
     const {serviceId}=await createCateringFixture();
     const counts=await db.query<{c:Record<string,unknown>}>("select public.get_catering_family_counts($1,$2) c",[WEDDING_A,serviceId]);
-    expect(counts.rows[0]!.c).toEqual({invited_families:3,replied_families:2,coming_people:3,families:[{name:"Rao family",people:3,dietary:"vegetarian"}]});
+    expect(counts.rows[0]!.c).toEqual({invited_families:3,replied_families:2,coming_people:3,families:[{name:"Rao family",people:3,dietary:"vegetarian",veg:null,nonveg:null}]});
     const diet=await db.query<{d:Record<string,unknown>}>("select public.get_catering_dietary_summary($1,$2) d",[WEDDING_A,serviceId]);
     expect(diet.rows[0]!.d).toEqual({preferences:[{preference:"vegetarian",count:3}],assistance_count:1});
     const snapId=await db.query<{id:string}>("select public.capture_catering_count_snapshot($1,$2) id",[WEDDING_A,serviceId]);

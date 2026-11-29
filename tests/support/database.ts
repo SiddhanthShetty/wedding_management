@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { expect } from "vitest";
 
 export const WEDDING_A = "a0000000-0000-4000-8000-000000000001";
@@ -25,8 +26,10 @@ export async function migrationPaths() {
  * so storage policies created by migrations can be exercised.
  */
 export async function createTestDatabase(options: { storage?: boolean } = {}) {
-  const db = new PGlite();
+  // pgcrypto in the "extensions" schema, as on Supabase (the engagement RSVP migrations use it).
+  const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec([
+    "create schema extensions;",
     "create role anon nologin;",
     "create role authenticated nologin;",
     "create schema auth;",

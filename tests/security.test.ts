@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 
 const WEDDING_A = "a0000000-0000-4000-8000-000000000001";
 const WEDDING_B = "b0000000-0000-4000-8000-000000000001";
@@ -23,7 +24,9 @@ async function expectDenied(operation: Promise<unknown>) {
 }
 
 beforeEach(async () => {
-  db = new PGlite();
+  // pgcrypto in the "extensions" schema, as on Supabase (the engagement RSVP migrations use it).
+  db = new PGlite({ extensions: { pgcrypto } });
+  await db.exec("create schema extensions;");
   await db.exec(`
     create role anon nologin;
     create role authenticated nologin;

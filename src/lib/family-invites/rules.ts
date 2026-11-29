@@ -24,7 +24,19 @@ export function newInviteCode(random: (n: number) => Uint8Array = (n) => crypto.
   return out;
 }
 
-export const inviteLink = (origin: string, code: string) => `${origin.replace(/\/+$/, "")}/i/${code}`;
+// ── Occasions ────────────────────────────────────────────────────────────
+
+/** The engagement and the wedding each have their own card, reply and sends; a family keeps one code. */
+export type Occasion = "wedding" | "engagement";
+export const OCCASIONS: readonly Occasion[] = ["engagement", "wedding"];
+export const OCCASION_LABELS: Record<Occasion, string> = { engagement: "Engagement", wedding: "Wedding" };
+/** Which occasion a function belongs to. Mirrors private.function_occasion in the database. */
+export const occasionOf = (type: string | null | undefined, name: string | null | undefined): Occasion =>
+  /(engage|nischay|nishchay|sakharpuda|ring ceremony)/.test(`${type ?? ""} ${name ?? ""}`.toLowerCase()) ? "engagement" : "wedding";
+export const parseOccasion = (value: unknown): Occasion => (value === "engagement" ? "engagement" : "wedding");
+
+/** The family's link: /i/<code> for the wedding, /i/<code>/engagement for the engagement card. */
+export const inviteLink = (origin: string, code: string, occasion: Occasion = "wedding") => `${origin.replace(/\/+$/, "")}/i/${code}${occasion === "engagement" ? "/engagement" : ""}`;
 
 // ── Messages (English, as on the invitation site) ─────────────────────────
 
@@ -49,6 +61,16 @@ export const fillUpdate = (template: string, family: string, link: string) => te
 function formatClock(time: string) {
   const [hh, mm] = time.slice(0, 5).split(":").map(Number) as [number, number];
   return `${hh % 12 === 0 ? 12 : hh % 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""} ${hh < 12 ? "am" : "pm"}`;
+}
+
+export function engagementInviteMessage(family: string, link: string, couple: string): string {
+  return `Dear ${family},\n\nWith the blessings of our families, we warmly invite you to the engagement ceremony of ${couple}.\n\nYour invitation, with the date, venue and a place to reply: ${link}`;
+}
+
+/** The invite or reminder message for an occasion. */
+export function occasionMessage(occasion: Occasion, kind: "invite" | "remind", family: string, link: string, couple: string): string {
+  if (kind === "remind") return reminderMessage(family, link, couple);
+  return occasion === "engagement" ? engagementInviteMessage(family, link, couple) : inviteMessage(family, link, couple);
 }
 
 export function reminderMessage(family: string, link: string, couple: string): string {
@@ -132,7 +154,9 @@ export function databaseFieldMessage(field: string | undefined, maxGuests: numbe
 export type DeskFamily = {
   id: string; name: string; contact_phone: string; invite_code: string | null; invite_max_guests: number | null; invite_removed_at: string | null; created_at: string;
 };
-export type DeskReply = { household_id: string; attending: boolean; guest_count: number; function_ids: string[]; dietary: string; dietary_notes: string; message: string; reply_name: string; reply_phone: string; source: string; updated_at: string };
+export type DeskReply = { household_id: string; attending: boolean; guest_count: number; function_ids: string[]; dietary: string; dietary_notes: string; message: string; reply_name: string; reply_phone: string; source: string; updated_at: string;
+  /** Veg / non-veg counts (the engagement card asks for them); null when the reply has one food choice. */
+  veg_count?: number | null; nonveg_count?: number | null };
 export type DeskInvite = { household_id: string; function_id: string };
 export type DeskMessage = { household_id: string; sent_at: string | null; kind: "invite" | "remind" | "update" };
 export type DeskFunction = { id: string; name: string };
@@ -214,13 +238,15 @@ export function functionHeadcounts(functions: DeskFunction[], rows: FamilyRow[])
 
 /** Meal counts for the caterer: each family's choice, counted once per person coming. */
 export type FamilyMeals = { functionId: string; coming: number; veg: number; nonveg: number; jain: number; vegan: number; other: number; notSaid: number };
-export function mealsByFunction(functionIds: string[], replies: Array<Pick<DeskReply, "attending" | "guest_count" | "function_ids" | "dietary">>): FamilyMeals[] {
+export function mealsByFunction(functionIds: string[], replies: Array<Pick<DeskReply, "attending" | "guest_count" | "function_ids" | "dietary" | "veg_count" | "nonveg_count">>): FamilyMeals[] {
   return functionIds.map((functionId) => {
     const counts: FamilyMeals = { functionId, coming: 0, veg: 0, nonveg: 0, jain: 0, vegan: 0, other: 0, notSaid: 0 };
     for (const reply of replies) {
       if (!reply.attending || !reply.function_ids.includes(functionId)) continue;
       const n = reply.guest_count;
       counts.coming += n;
+      // A reply with veg / non-veg counts splits its people; otherwise one choice covers them all.
+      if (reply.veg_count != null && reply.nonveg_count != null) { counts.veg += reply.veg_count; counts.nonveg += reply.nonveg_count; continue; }
       if (reply.dietary === "vegetarian") counts.veg += n;
       else if (reply.dietary === "non-vegetarian") counts.nonveg += n;
       else if (reply.dietary === "jain") counts.jain += n;
@@ -243,8 +269,38 @@ export function repliesCsv(rows: FamilyRow[], functions: DeskFunction[]): string
   const header = ["Family", "Phone", "Most guests", "Invited to", "Reply", "Coming", "Events", "Food", "Food notes", "Message", "Replied by", "Reply phone", "Replied on"];
   const lines = rows.map((row) => [
     row.name, row.phone, row.maxGuests ?? "", row.functionIds.map((id) => names.get(id) ?? "").join("; "), replyLabel(row), row.reply?.guest_count ?? "",
-    (row.reply?.function_ids ?? []).map((id) => names.get(id) ?? "").join("; "), row.reply?.dietary ?? "", row.reply?.dietary_notes ?? "", row.reply?.message ?? "",
+    (row.reply?.function_ids ?? []).map((id) => names.get(id) ?? "").join("; "), foodText(row.reply), row.reply?.dietary_notes ?? "", row.reply?.message ?? "",
     row.reply?.reply_name ?? "", row.reply?.reply_phone ?? "", row.reply?.updated_at?.slice(0, 10) ?? "",
   ].map(cell).join(","));
   return [header.join(","), ...lines].join("\r\n");
 }
+
+/** "2 veg, 1 non-veg" for a reply with counts, else its one food choice. */
+export function foodText(reply: Pick<DeskReply, "dietary" | "veg_count" | "nonveg_count"> | null | undefined): string {
+  if (!reply) return "";
+  if (reply.veg_count != null && reply.nonveg_count != null) return [reply.veg_count ? `${reply.veg_count} veg` : "", reply.nonveg_count ? `${reply.nonveg_count} non-veg` : ""].filter(Boolean).join(", ");
+  return reply.dietary === "none" ? "" : reply.dietary;
+}
+
+// ── The engagement card's reply ──────────────────────────────────────────
+
+/** The engagement reply form: who is replying, coming or not, how many, how many of them veg, a message. */
+export function engagementReplySchema(maxGuests: number | null) {
+  const max = Math.min(20, maxGuests ?? 20);
+  return z.object({
+    fullName: z.string().transform(clean).pipe(z.string().min(2, "Please enter your full name.").max(120)),
+    phone: z.string().transform(clean).pipe(z.string().regex(/^\+?[0-9][0-9 ()-]{6,19}$/, "Please enter a valid phone number.")),
+    attending: z.enum(["accept", "decline"], "Please let us know if you can come."),
+    guestCount: z.coerce.number().int().min(0).max(max, `Up to ${max} ${max === 1 ? "guest" : "guests"} for your family.`).default(0),
+    vegCount: z.coerce.number().int().min(0).default(0),
+    message: line(1000).default(""),
+  }).superRefine((value, ctx) => {
+    if (value.attending !== "accept") return;
+    if (value.guestCount < 1) ctx.addIssue({ code: "custom", path: ["guestCount"], message: "Please tell us how many of you are coming." });
+    else if (value.vegCount > value.guestCount) ctx.addIssue({ code: "custom", path: ["vegCount"], message: "Veg can't be more than the number coming." });
+  }).transform((value) => {
+    const coming = value.attending === "accept";
+    return { fullName: value.fullName, phone: value.phone, attending: coming, guestCount: coming ? value.guestCount : 0, vegCount: coming ? value.vegCount : 0, message: value.message };
+  });
+}
+export type EngagementReplyFields = "fullName" | "phone" | "attending" | "guestCount" | "vegCount" | "message";

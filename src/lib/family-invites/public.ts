@@ -67,3 +67,33 @@ export async function submitFamilyReply(code: string, reply: { attending: boolea
     return data as ReplyResult;
   } catch { return { status: "unavailable" }; }
 }
+
+/** What a family's engagement card shows. */
+export type FamilyEngagementInvitation = {
+  family: string;
+  max_guests: number | null;
+  wedding: { date: string | null; timezone: string };
+  functions: InviteEvent[];
+  reply: null | { attending: boolean; guest_count: number; veg_count: number | null; nonveg_count: number | null; message: string; updated_at: string };
+};
+
+/** The engagement card for a code, or null (unknown code, not invited to the engagement, too many requests, or no database). */
+export async function getFamilyEngagementInvitation(code: string): Promise<FamilyEngagementInvitation | null> {
+  try {
+    if (!CODE_PATTERN.test(code) || !(await withinLimit("read"))) return null;
+    const { data, error } = await publicSupabase().rpc("get_family_engagement_invitation", { p_code: code });
+    return error || !data || typeof data !== "object" ? null : data as FamilyEngagementInvitation;
+  } catch { return null; }
+}
+
+export async function submitFamilyEngagementReply(code: string, reply: { attending: boolean; guestCount: number; vegCount: number; message: string; name: string; phone: string }): Promise<ReplyResult> {
+  try {
+    if (!CODE_PATTERN.test(code)) return { status: "unavailable" };
+    if (!(await withinLimit("submit"))) return { status: "busy" };
+    const { data, error } = await publicSupabase().rpc("submit_family_engagement_reply", {
+      p_code: code, p_attending: reply.attending, p_guest_count: reply.guestCount, p_veg_count: reply.attending ? reply.vegCount : 0, p_message: reply.message, p_name: reply.name, p_phone: reply.phone,
+    });
+    if (error || !data || typeof data !== "object") return { status: "unavailable" };
+    return data as ReplyResult;
+  } catch { return { status: "unavailable" }; }
+}

@@ -4,7 +4,7 @@ import { AuthorizationDeniedError, authorizeWeddingOperation } from "@/lib/auth/
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isDuplicateSubmission } from "@/lib/data/travel";
 import { instantToLocalDate } from "@/lib/planning/local-time";
-import { deskTotals, familyRows, functionHeadcounts, newInviteCode, sortFamilies, withoutLink, type DeskFamily, type DeskInvite, type DeskMessage, type DeskReply } from "@/lib/family-invites/rules";
+import { deskTotals, familyRows, functionHeadcounts, newInviteCode, sortFamilies, withoutLink, type DeskFamily, type DeskInvite, type DeskMessage, type DeskReply, type Occasion } from "@/lib/family-invites/rules";
 import type { CheckedFamily } from "@/lib/planning/family-entries";
 
 type FamilyDetailsRecord = { contact_name: string; contact_email: string; family_side: string; address: string; notes: string };
@@ -33,15 +33,25 @@ async function editor(weddingId: string) {
   return { context, supabase: await createSupabaseServerClient() };
 }
 
-const KINDS = { "family-invite:": "invite", "family-remind:": "remind", "family-update:": "update" } as const;
+/** Message record keys: the engagement's invites and reminders are kept apart from the wedding's. */
+const KINDS: Record<Occasion, Record<string, DeskMessage["kind"]>> = {
+  wedding: { "family-invite:": "invite", "family-remind:": "remind", "family-update:": "update" },
+  engagement: { "family-eng-invite:": "invite", "family-eng-remind:": "remind", "family-update:": "update" },
+};
+const dedupePrefix = (occasion: Occasion, kind: "invite" | "remind" | "update") => (kind === "update" ? "family-update" : occasion === "engagement" ? `family-eng-${kind}` : `family-${kind}`);
 
-export async function getInviteDesk(weddingId: string) {
+/**
+ * The Guests page for one occasion (the engagement or the wedding): that occasion's events, each
+ * family's invitations, reply and sends for it. Every event stays listed in `allFunctions`, and
+ * `allInvites` has each family's events for both occasions, so choosing events never drops the other occasion's.
+ */
+export async function getInviteDesk(weddingId: string, occasion: Occasion = "wedding") {
   const context = await authorizeWeddingOperation(weddingId, "guests", "read");
   const supabase = await createSupabaseServerClient();
   const [families, invites, replies, guests, records, functions, wedding] = await Promise.all([
     supabase.from("guest_households").select("id,name,contact_name,contact_email,contact_phone,family_side,address,notes,invite_code,invite_max_guests,invite_removed_at,created_at").eq("wedding_id", weddingId).order("name"),
     supabase.from("family_function_invites").select("household_id,function_id").eq("wedding_id", weddingId),
-    supabase.from("family_replies").select("household_id,attending,guest_count,function_ids,dietary,dietary_notes,message,reply_name,reply_phone,source,updated_at").eq("wedding_id", weddingId),
+    supabase.from("family_replies").select("household_id,attending,guest_count,function_ids,dietary,dietary_notes,veg_count,nonveg_count,message,reply_name,reply_phone,source,updated_at").eq("wedding_id", weddingId).eq("occasion", occasion),
     supabase.from("guests").select("id,household_id,full_name,phone,email,meal_preference,allergies,assistance_needs,notes,follow_up_owner_user_id,created_at,updated_at").eq("wedding_id", weddingId).order("created_at"),
     supabase.from("communication_records").select("guest_id,sent_at,dedupe_key").eq("wedding_id", weddingId).like("dedupe_key", "family-%"),
     supabase.rpc("get_guest_function_references", { p_wedding_id: weddingId }),
@@ -49,10 +59,11 @@ export async function getInviteDesk(weddingId: string) {
   ]);
   for (const result of [families, invites, replies, guests, records, functions, wedding]) check(result.error, "Could not load the Guest desk.");
   const householdOf = new Map((guests.data ?? []).map((row) => [String(row.id), String(row.household_id)]));
+  const kinds = KINDS[occasion];
   const messages: DeskMessage[] = (records.data ?? []).flatMap((row) => {
-    const prefix = (Object.keys(KINDS) as Array<keyof typeof KINDS>).find((key) => String(row.dedupe_key).startsWith(key));
+    const prefix = Object.keys(kinds).find((key) => String(row.dedupe_key).startsWith(key));
     const household = householdOf.get(String(row.guest_id));
-    return prefix && household ? [{ household_id: household, sent_at: row.sent_at as string | null, kind: KINDS[prefix] }] : [];
+    return prefix && household ? [{ household_id: household, sent_at: row.sent_at as string | null, kind: kinds[prefix]! }] : [];
   });
   const people: Record<string, number> = {};
   for (const household of householdOf.values()) people[household] = (people[household] ?? 0) + 1;
@@ -61,19 +72,30 @@ export async function getInviteDesk(weddingId: string) {
     contactName: family.contact_name, contactEmail: family.contact_email, familySide: family.family_side, address: family.address, notes: family.notes,
     people: ((guests.data ?? []) as FamilyPerson[]).filter((person) => person.household_id === family.id),
   }]));
-  const rows = sortFamilies(familyRows({ families: (families.data ?? []) as DeskFamily[], invites: (invites.data ?? []) as DeskInvite[], replies: (replies.data ?? []) as DeskReply[], messages, people }));
-  const active = ((functions.data ?? []) as Array<{ id: string; name: string; function_date: string | null; start_time: string | null; venue_name: string | null; status: string; archived_at: string | null }>)
+  const allActive = ((functions.data ?? []) as Array<{ id: string; name: string; function_date: string | null; start_time: string | null; venue_name: string | null; status: string; archived_at: string | null; occasion: Occasion }>)
     .filter((fn) => !fn.archived_at && fn.status !== "cancelled")
     .sort((a, b) => (a.function_date ?? "9999").localeCompare(b.function_date ?? "9999"));
+  const active = allActive.filter((fn) => (fn.occasion ?? "wedding") === occasion);
+  const occasionIds = new Set(active.map((fn) => fn.id));
+  const allInvites: Record<string, string[]> = {};
+  for (const row of (invites.data ?? []) as DeskInvite[]) (allInvites[row.household_id] ??= []).push(row.function_id);
+  const rows = sortFamilies(familyRows({ families: (families.data ?? []) as DeskFamily[], invites: ((invites.data ?? []) as DeskInvite[]).filter((row) => occasionIds.has(row.function_id)), replies: (replies.data ?? []) as DeskReply[], messages, people }));
   return {
     weddingId,
     canEdit: canEditGuests(context),
     timezone: context.wedding.timezone,
     coupleNames: [wedding.data?.partner_one_display_name, wedding.data?.partner_two_display_name].filter(Boolean).join(" & ") || context.wedding.name,
     familySideLabels: { couple_one: context.wedding.partner_one_display_name.trim() || "Couple one", couple_two: context.wedding.partner_two_display_name.trim() || "Couple two", shared: "Both sides", unknown: "Not sure" },
+    occasion,
+    /** This occasion's events: counts, updates and the reply form. */
     functions: active.map((fn) => ({ id: fn.id, name: fn.name, date: fn.function_date, time: fn.start_time, venue: fn.venue_name })),
-    // When to send: counted back from the wedding date (or the last function's date).
-    weddingDate: context.wedding.wedding_date ?? active.map((fn) => fn.function_date).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null,
+    /** Every event, for choosing a family's events (saving replaces all of them). */
+    allFunctions: allActive.map((fn) => ({ id: fn.id, name: fn.name, date: fn.function_date, occasion: fn.occasion ?? "wedding" as Occasion })),
+    allInvites,
+    // When to send: counted back from the wedding date (the engagement's own date for the engagement).
+    weddingDate: occasion === "engagement"
+      ? active.map((fn) => fn.function_date).filter((date): date is string => Boolean(date)).sort()[0] ?? null
+      : context.wedding.wedding_date ?? active.map((fn) => fn.function_date).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null,
     today: instantToLocalDate(new Date(), context.wedding.timezone),
     details,
     // Every family on the list, as on the People tab. A family whose link was turned off earlier
@@ -138,11 +160,28 @@ export async function recordFamilyReply(weddingId: string, householdId: string, 
   return data as { status: "saved" | "invalid"; field?: string };
 }
 
+export async function recordFamilyEngagementReply(weddingId: string, householdId: string, reply: { attending: boolean; guestCount: number; vegCount: number; message: string }) {
+  const { supabase } = await editor(weddingId);
+  const { data, error } = await supabase.rpc("record_family_engagement_reply", { p_wedding_id: weddingId, p_household_id: householdId, p_attending: reply.attending, p_guest_count: reply.guestCount, p_veg_count: reply.attending ? reply.vegCount : 0, p_message: reply.message });
+  check(error, "Couldn't save this reply. Nothing was changed; refresh and try again.");
+  return data as { status: "saved" | "invalid"; field?: string };
+}
+
+/** Replies left on the old engagement site, to match to families (guest editors only). */
+export type OldEngagementReply = { id: string; name: string; phone: string; attending: boolean; guests: number; dietary: string; message: string; updated_at: string };
+export async function getOldEngagementReplies(weddingId: string): Promise<OldEngagementReply[]> {
+  const { supabase } = await editor(weddingId);
+  const { data, error } = await supabase.rpc("get_old_engagement_replies", { p_wedding_id: weddingId });
+  check(error, "Could not load the old engagement replies.");
+  return (data ?? []) as OldEngagementReply[];
+}
+
 /**
  * Records that the planner sent the invitation or a reminder themselves, against the family's
  * contact person (at most one record of each kind a day). The link is never stored.
  */
-export async function recordFamilySend(weddingId: string, input: { householdId: string; kind: "invite" | "remind" | "update"; message: string; link: string; functionId?: string | null }) {
+export async function recordFamilySend(weddingId: string, input: { householdId: string; kind: "invite" | "remind" | "update"; message: string; link: string; functionId?: string | null; occasion?: Occasion }) {
+  const occasion = input.occasion ?? "wedding";
   const { context, supabase } = await editor(weddingId);
   const { data: people, error: peopleError } = await supabase.from("guests").select("id,full_name").eq("wedding_id", weddingId).eq("household_id", input.householdId).order("created_at").limit(1);
   check(peopleError, "Could not record this.");
@@ -151,10 +190,10 @@ export async function recordFamilySend(weddingId: string, input: { householdId: 
   const sentAt = new Date().toISOString();
   const { data, error } = await supabase.from("communication_records").upsert([{
     wedding_id: weddingId, guest_id: contact.id, function_id: input.kind === "update" ? input.functionId ?? null : null, template_id: null, channel: "whatsapp",
-    subject: input.kind === "invite" ? "Wedding invitation" : input.kind === "remind" ? "Reminder" : "Update",
+    subject: input.kind === "invite" ? (occasion === "engagement" ? "Engagement invitation" : "Wedding invitation") : input.kind === "remind" ? "Reminder" : "Update",
     body_snapshot: withoutLink(input.message, input.link).slice(0, 6000), state: "sent", manual: true, sent_at: sentAt,
-    notes: input.kind === "invite" ? "Family invitation" : input.kind === "remind" ? "Reminder to reply" : "Update before the event",
-    dedupe_key: `family-${input.kind}:${input.householdId}:${input.kind === "update" ? `${input.functionId}:` : ""}${sentAt.slice(0, 10)}`, recorded_by_user_id: context.user.id,
+    notes: input.kind === "invite" ? (occasion === "engagement" ? "Engagement invitation" : "Family invitation") : input.kind === "remind" ? "Reminder to reply" : "Update before the event",
+    dedupe_key: `${dedupePrefix(occasion, input.kind)}:${input.householdId}:${input.kind === "update" ? `${input.functionId}:` : ""}${sentAt.slice(0, 10)}`, recorded_by_user_id: context.user.id,
   }], { onConflict: "wedding_id,dedupe_key", ignoreDuplicates: true }).select("id");
   if (isDuplicateSubmission(error)) return { recorded: 0 };
   check(error, "Could not record this.");

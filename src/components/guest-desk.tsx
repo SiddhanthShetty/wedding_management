@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Download, MessageCircle, Plus, Trash2, Users } from "lucide-react";
-import { addFamiliesAction, deleteFamilyAction, familyCodeAction, recordFamilyReplyAction, recordFamilySendAction, setFamilyRemovedAction, updateFamilyAction, type AddFamiliesState } from "@/app/actions/family-invites";
+import { addFamiliesAction, deleteFamilyAction, familyCodeAction, recordFamilyEngagementReplyAction, recordFamilyReplyAction, recordFamilySendAction, setFamilyRemovedAction, updateFamilyAction, type AddFamiliesState } from "@/app/actions/family-invites";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { MealChoice } from "@/components/meal-choice";
 import { deleteGuestAction, saveGuestAction, saveHouseholdAction, type GuestActionState } from "@/app/actions/guests";
 import { reminderPlan } from "@/lib/planning/reminder-plan";
 import { Button, Card, DataTable, EmptyState } from "@/components/ui";
 import type { FamilyPerson, InviteDesk } from "@/lib/data/family-invites";
-import { deleteText, DIETARY_OPTIONS, fillUpdate, inviteLink, inviteMessage, reminderMessage, updateTemplate, replyLabel, repliesCsv, whatsappLink, type FamilyRow } from "@/lib/family-invites/rules";
+import { deleteText, DIETARY_OPTIONS, fillUpdate, foodText, inviteLink, occasionMessage, OCCASION_LABELS, OCCASIONS, updateTemplate, replyLabel, repliesCsv, whatsappLink, type FamilyRow } from "@/lib/family-invites/rules";
 import { checkFamilyEntries, emptyEntry, MAX_FAMILIES_AT_ONCE, MAX_FAMILY_NAME, MAX_GUESTS_PER_FAMILY, phoneProblem, tidyPhone, type EntryError, type EntryField, type FamilyEntry } from "@/lib/planning/family-entries";
 import { formatDate } from "@/lib/format";
 
@@ -24,12 +24,18 @@ export function GuestDesk({ desk }: { desk: InviteDesk }) {
     const blob = new Blob([`﻿${repliesCsv(desk.families, desk.functions)}`], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
-    anchor.href = url; anchor.download = "guest-replies.csv"; anchor.click();
+    anchor.href = url; anchor.download = desk.occasion === "engagement" ? "engagement-replies.csv" : "guest-replies.csv"; anchor.click();
     URL.revokeObjectURL(url);
   };
+  const label = OCCASION_LABELS[desk.occasion].toLowerCase();
   return <div className="section-stack guest-desk">
-    <div className="guest-summary-grid" role="group" aria-label="Replies so far">
-      <Tile label="Families invited" value={desk.totals.invited} />
+    {/* The engagement and the wedding each have their own card, sends and replies; families and links are shared. */}
+    <nav className="segmented occasion-switch" aria-label="Occasion">
+      {OCCASIONS.map((occasion) => <Link key={occasion} href={`/guests/simple?occasion=${occasion}`} className={desk.occasion === occasion ? "is-active" : undefined} aria-current={desk.occasion === occasion ? "page" : undefined}>{OCCASION_LABELS[occasion]}</Link>)}
+    </nav>
+    {!desk.functions.length && <p className="field-help" role="note">No {label} events yet. Add {desk.occasion === "engagement" ? "an Engagement function" : "your wedding events"} on <Link href="/functions">Plan → Functions</Link>, then invite families to it.</p>}
+    <div className="guest-summary-grid" role="group" aria-label={`${OCCASION_LABELS[desk.occasion]} replies so far`}>
+      <Tile label={`Families invited to the ${label}`} value={desk.totals.invited} />
       <Tile label="Replied" value={desk.totals.replied} />
       <Tile label="Not yet replied" value={desk.totals.waiting} />
       <Tile label="Guests coming" value={desk.totals.coming} />
@@ -66,6 +72,7 @@ function Tile({ label, value }: { label: string; value: number }) {
 function AddFamilies({ desk }: { desk: InviteDesk }) {
   const [entries, setEntries] = useState<FamilyEntry[]>(() => [emptyEntry()]);
   const [shown, setShown] = useState<EntryError[]>([]);
+  // Every event is listed; this occasion's events start ticked.
   const [chosen, setChosen] = useState<string[]>(() => desk.functions.map((fn) => fn.id));
   const [side, setSide] = useState("unknown");
   const [state, action, pending] = useActionState(async (previous: AddFamiliesState, form: FormData) => {
@@ -94,7 +101,7 @@ function AddFamilies({ desk }: { desk: InviteDesk }) {
   };
   const filled = entries.some((entry) => entry.name.trim() || entry.phone.trim() || entry.guests.trim());
   return <Card title="Add families" subtitle="Each family gets its own link. It greets them by name, and their reply shows up against their name below.">
-    {!desk.functions.length ? <p className="field-help">Add your events first on <Link href="/functions">Plan → Functions</Link>, then come back to invite families to them.</p> : <form action={action} onSubmit={check} noValidate className="section-stack desk-add-form">
+    {!desk.allFunctions.length ? <p className="field-help">Add your events first on <Link href="/functions">Plan → Functions</Link>, then come back to invite families to them.</p> : <form action={action} onSubmit={check} noValidate className="section-stack desk-add-form">
       <input type="hidden" name="weddingId" value={desk.weddingId} />
       <ol className="family-entries">{entries.map((entry, row) => {
         const tidy = tidyPhone(entry.phone);
@@ -114,7 +121,7 @@ function AddFamilies({ desk }: { desk: InviteDesk }) {
       })}</ol>
       {entries.length < MAX_FAMILIES_AT_ONCE && <div><Button type="button" variant="secondary" onClick={() => setEntries((current) => [...current, emptyEntry()])}><Plus size={15} aria-hidden="true" /> Add another family</Button></div>}
       <fieldset className="starter-list family-invite-list"><legend className="field-label">Invite them to</legend>
-        {desk.functions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" name="inviteTo" value={fn.id} checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}{fn.date ? ` · ${formatDate(fn.date, desk.timezone)}` : ""}</span></label>)}
+        {desk.allFunctions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" name="inviteTo" value={fn.id} checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}{fn.occasion === "engagement" ? " (engagement)" : ""}{fn.date ? ` · ${formatDate(fn.date, desk.timezone)}` : ""}</span></label>)}
         {!chosen.length && <span className="field-error" role="alert">Choose at least one event.</span>}
       </fieldset>
       <div className="field desk-side"><label className="field-label" htmlFor="desk-side">Whose side</label>
@@ -140,7 +147,8 @@ function FamilyLine({ desk, row, onDeleted }: { desk: InviteDesk; row: FamilyRow
     <td>{row.phone ? <><span className="desk-cell-label">Phone: </span>{row.phone}</> : <span className="table-secondary">No phone</span>}</td>
     <td><span className="desk-cell-label">Most guests: </span>{row.maxGuests ?? "Any"}</td>
     <td><span className={`status ${row.status === "accepts" ? "status-confirmed" : row.status === "declines" ? "status-neutral" : "status-pending"}`}>{replyLabel(row)}</span>
-      {row.reply?.attending && row.reply.dietary !== "none" ? <span className="table-secondary">{DIETARY_OPTIONS.find((option) => option.value === row.reply!.dietary)?.label}</span> : null}</td>
+      {row.reply?.attending && row.reply.veg_count != null ? <span className="table-secondary">{foodText(row.reply)}</span>
+        : row.reply?.attending && row.reply.dietary !== "none" ? <span className="table-secondary">{DIETARY_OPTIONS.find((option) => option.value === row.reply!.dietary)?.label}</span> : null}</td>
     <td><span className="desk-cell-label">Sent: </span><span className="table-secondary">{invited ? `Invited ${invited}` : "Not sent yet"}{reminded ? ` · reminded ${reminded}${row.reminders > 1 ? ` (${row.reminders}×)` : ""}` : ""}{row.updateSentAt ? ` · update ${day(row.updateSentAt, desk.timezone)}` : ""}</span></td>
     <td>{desk.canEdit ? <FamilyActions desk={desk} row={row} onDeleted={onDeleted} /> : null}</td>
   </tr>;
@@ -153,14 +161,14 @@ function FamilyActions({ desk, row, onDeleted }: { desk: InviteDesk; row: Family
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [status, setStatus] = useState<Status>({});
-  const linkFor = (code: string) => inviteLink(window.location.origin, code);
+  const linkFor = (code: string) => inviteLink(window.location.origin, code, desk.occasion);
   /** Opens WhatsApp with the message (from the tap itself, so browsers allow it) and records the send. */
   const send = (kind: "invite" | "remind") => {
     if (!row.code) return;
     const link = linkFor(row.code);
-    const message = kind === "invite" ? inviteMessage(row.name, link, desk.coupleNames) : reminderMessage(row.name, link, desk.coupleNames);
+    const message = occasionMessage(desk.occasion, kind, row.name, link, desk.coupleNames);
     window.open(whatsappLink(row.phone, message).url, "_blank", "noopener,noreferrer");
-    void recordFamilySendAction({ weddingId: desk.weddingId, householdId: row.id, kind, message, link }).then(setStatus);
+    void recordFamilySendAction({ weddingId: desk.weddingId, householdId: row.id, kind, message, link, occasion: desk.occasion }).then(setStatus);
   };
   const copy = async () => {
     if (!row.code) return;
@@ -192,14 +200,15 @@ function FamilyActions({ desk, row, onDeleted }: { desk: InviteDesk; row: Family
         { label: "Record their reply", onSelect: () => setPanel(panel === "reply" ? null : "reply") },
         ...(row.code ? [{ label: "Make a new link", onSelect: () => setConfirm("replace"), disabled: busy }] : []),
         { label: "Family details and people", onSelect: () => setPanel(panel === "details" ? null : "details") },
-        { label: "Preview their invitation", onSelect: () => router.push(`/guests/invitation?family=${row.id}`) },
+        { label: "Preview their invitation", onSelect: () => router.push(`/guests/invitation?family=${row.id}&occasion=${desk.occasion}`) },
         { label: "Delete family", onSelect: () => setConfirm("delete"), disabled: busy, danger: true },
       ]} />
     </div>
     {!row.functionIds.length && <p className="field-help">Choose their events under More → Events and guests before inviting them.</p>}
     {panel === "edit" && <EditFamily desk={desk} row={row} onDone={(result) => { setStatus(result); if (result.message) setPanel(null); }} />}
     {panel === "details" && <FamilyDetailsPanel desk={desk} row={row} />}
-    {panel === "reply" && <RecordReply desk={desk} row={row} onDone={(result) => { setStatus(result); if (result.message) setPanel(null); }} />}
+    {panel === "reply" && desk.occasion === "engagement" && <RecordEngagementReply desk={desk} row={row} onDone={(result) => { setStatus(result); if (result.message) setPanel(null); }} />}
+    {panel === "reply" && desk.occasion === "wedding" && <RecordReply desk={desk} row={row} onDone={(result) => { setStatus(result); if (result.message) setPanel(null); }} />}
     {status.error && <p className="field-error" role="alert">{status.error}</p>}
     {status.message && <p className="field-success" role="status">{status.message}</p>}
     <ConfirmationDialog open={confirm === "replace"} title={`Make a new link for ${row.name}?`} description="The link they have now stops working. Use this only if the old link reached the wrong people." confirmLabel="Make new link" confirmDisabled={busy} onConfirm={() => makeCode(true)} onCancel={() => setConfirm(null)} />
@@ -208,13 +217,14 @@ function FamilyActions({ desk, row, onDeleted }: { desk: InviteDesk; row: Family
 }
 
 function EditFamily({ desk, row, onDone }: { desk: InviteDesk; row: FamilyRow; onDone: (result: Status) => void }) {
-  const [chosen, setChosen] = useState<string[]>(row.functionIds);
+  // Every event, both occasions: saving replaces all of the family's events.
+  const [chosen, setChosen] = useState<string[]>(desk.allInvites[row.id] ?? row.functionIds);
   const [max, setMax] = useState(row.maxGuests ? String(row.maxGuests) : "");
   const [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); onDone(await updateFamilyAction(desk.weddingId, row.id, max ? Number(max) : null, chosen)); setBusy(false); };
   return <div className="desk-panel">
     <fieldset className="starter-list"><legend className="field-label">Invited to</legend>
-      {desk.functions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}</span></label>)}
+      {desk.allFunctions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}{fn.occasion === "engagement" ? " (engagement)" : ""}</span></label>)}
     </fieldset>
     <div className="field"><label className="field-label" htmlFor={`max-${row.id}`}>Most guests</label>
       <select id={`max-${row.id}`} className="field-control" value={max} onChange={(event) => setMax(event.target.value)}>
@@ -280,6 +290,38 @@ function WhenToSend({ desk }: { desk: InviteDesk }) {
  * Send an update (directions and timings, a change of time) to the families coming to one event,
  * or everyone invited to it. Write it once; each family's name and link are filled in.
  */
+/** An engagement reply that came by phone or in person: coming or not, how many, how many of them veg. */
+function RecordEngagementReply({ desk, row, onDone }: { desk: InviteDesk; row: FamilyRow; onDone: (result: Status) => void }) {
+  const [coming, setComing] = useState(row.reply ? row.reply.attending : true);
+  const [count, setCount] = useState(row.reply?.attending ? row.reply.guest_count : 1);
+  const [veg, setVeg] = useState(row.reply?.attending ? row.reply.veg_count ?? 0 : 0);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    onDone(await recordFamilyEngagementReplyAction({ weddingId: desk.weddingId, householdId: row.id, attending: coming, guestCount: coming ? count : 0, vegCount: coming ? Math.min(veg, count) : 0, message: row.reply?.message ?? "" }));
+    setBusy(false);
+  };
+  if (!row.functionIds.length) return <div className="desk-panel"><p className="field-help">Invite them to the engagement first, under Events and guests.</p></div>;
+  return <div className="desk-panel">
+    <fieldset className="starter-list"><legend className="field-label">Are they coming to the engagement?</legend>
+      <label className="checkbox-row"><input type="radio" name={`eng-coming-${row.id}`} checked={coming} onChange={() => setComing(true)} /><span>Yes</span></label>
+      <label className="checkbox-row"><input type="radio" name={`eng-coming-${row.id}`} checked={!coming} onChange={() => setComing(false)} /><span>No</span></label>
+    </fieldset>
+    {coming && <>
+      <div className="field"><label className="field-label" htmlFor={`eng-count-${row.id}`}>How many</label>
+        <select id={`eng-count-${row.id}`} className="field-control" value={count} onChange={(event) => { const next = Number(event.target.value); setCount(next); setVeg((current) => Math.min(current, next)); }}>
+          {Array.from({ length: row.maxGuests ?? 20 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+        </select></div>
+      <div className="field"><label className="field-label" htmlFor={`eng-veg-${row.id}`}>How many of them veg</label>
+        <select id={`eng-veg-${row.id}`} className="field-control" value={veg} onChange={(event) => setVeg(Number(event.target.value))} aria-describedby={`eng-veg-${row.id}-hint`}>
+          {Array.from({ length: count + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+        </select>
+        <span className="field-help" id={`eng-veg-${row.id}-hint`}>{count - Math.min(veg, count)} non-veg</span></div>
+    </>}
+    <div className="doc-actions"><Button type="button" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save reply"}</Button></div>
+  </div>;
+}
+
 function SendUpdate({ desk }: { desk: InviteDesk }) {
   const [functionId, setFunctionId] = useState(desk.functions[0]?.id ?? "");
   const [audience, setAudience] = useState<"coming" | "invited">("coming");
@@ -292,7 +334,7 @@ function SendUpdate({ desk }: { desk: InviteDesk }) {
   const problem = !message.trim() ? "Write the message first." : null;
   const send = (row: FamilyRow) => {
     if (!row.code) return;
-    const link = inviteLink(window.location.origin, row.code);
+    const link = inviteLink(window.location.origin, row.code, desk.occasion);
     const text = fillUpdate(message, row.name, link);
     window.open(whatsappLink(row.phone, text).url, "_blank", "noopener,noreferrer");
     void recordFamilySendAction({ weddingId: desk.weddingId, householdId: row.id, kind: "update", message: text, link, functionId }).then((result) => setSent((current) => ({ ...current, [row.id]: result })));

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AuthorizationDeniedError } from "@/lib/auth/access";
-import { addFamilies, deleteFamily, familyCode, FamilyInviteRuleError, recordFamilyReply, recordFamilySend, setFamilyRemoved, updateFamily } from "@/lib/data/family-invites";
+import { addFamilies, deleteFamily, familyCode, FamilyInviteRuleError, recordFamilyEngagementReply, recordFamilyReply, recordFamilySend, setFamilyRemoved, updateFamily } from "@/lib/data/family-invites";
 import { checkFamilyEntries, databaseProblem, MAX_FAMILIES_AT_ONCE, type EntryError, type FamilyEntry } from "@/lib/planning/family-entries";
 
 export type AddFamiliesState = { errors?: EntryError[]; error?: string; message?: string; at?: number };
@@ -61,8 +61,8 @@ export async function familyCodeAction(weddingId: string, householdId: string, r
   } catch (error) { return { error: failure(error, "Couldn't make the link. Nothing was changed; refresh and try again.") }; }
 }
 
-export async function recordFamilySendAction(input: { weddingId: string; householdId: string; kind: "invite" | "remind" | "update"; message: string; link: string; functionId?: string | null }): Promise<Result> {
-  const parsed = z.object({ weddingId: id, householdId: id, kind: z.enum(["invite", "remind", "update"]), message: z.string().min(1).max(8000), link: z.string().max(500), functionId: id.nullable().optional() })
+export async function recordFamilySendAction(input: { weddingId: string; householdId: string; kind: "invite" | "remind" | "update"; message: string; link: string; functionId?: string | null; occasion?: "wedding" | "engagement" }): Promise<Result> {
+  const parsed = z.object({ weddingId: id, householdId: id, kind: z.enum(["invite", "remind", "update"]), message: z.string().min(1).max(8000), link: z.string().max(500), functionId: id.nullable().optional(), occasion: z.enum(["wedding", "engagement"]).default("wedding") })
     .refine((value) => value.kind !== "update" || Boolean(value.functionId)).safeParse(input);
   if (!parsed.success) return { error: "Could not record this." };
   try {
@@ -108,5 +108,18 @@ export async function recordFamilyReplyAction(input: { weddingId: string; househ
     if (result.status !== "saved") return { error: result.field === "guestCount" ? "Choose how many are coming." : result.field === "events" ? "Choose at least one of their events." : "Check the reply and try again." };
     await refresh();
     return { message: "Reply saved." };
+  } catch (error) { return { error: failure(error, "Couldn't save this reply. Nothing was changed.") }; }
+}
+
+/** "Record their reply" on the Engagement tab: coming or not, how many, how many of them veg. */
+export async function recordFamilyEngagementReplyAction(input: { weddingId: string; householdId: string; attending: boolean; guestCount: number; vegCount: number; message: string }): Promise<Result> {
+  const parsed = z.object({ weddingId: id, householdId: id, attending: z.boolean(), guestCount: z.number().int().min(0).max(20), vegCount: z.number().int().min(0).max(20), message: z.string().max(1000) })
+    .refine((value) => !value.attending || (value.guestCount >= 1 && value.vegCount <= value.guestCount)).safeParse(input);
+  if (!parsed.success) return { error: "Check the reply: how many are coming, and veg can't be more than that." };
+  try {
+    const result = await recordFamilyEngagementReply(parsed.data.weddingId, parsed.data.householdId, parsed.data);
+    if (result.status !== "saved") return { error: result.field === "events" ? "Invite them to the engagement first (More → Events and guests)." : result.field === "guestCount" ? "Choose how many are coming." : "Check the reply and try again." };
+    await refresh();
+    return { message: "Engagement reply saved." };
   } catch (error) { return { error: failure(error, "Couldn't save this reply. Nothing was changed.") }; }
 }

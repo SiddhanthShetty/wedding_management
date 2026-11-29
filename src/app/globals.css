@@ -1354,6 +1354,16 @@ th[aria-sort="ascending"] .sort-button svg, th[aria-sort="descending"] .sort-but
   .sheet-columns li { grid-template-columns: minmax(0, 1fr) 104px; }
 }
 
+/* Engagement / Wedding switch on the Guests and Invitation pages. */
+.occasion-switch { align-self: flex-start; }
+.occasion-switch a { display: inline-flex; align-items: center; min-height: 36px; border-radius: 999px; padding: 0 16px; color: var(--muted); font-weight: 600; text-decoration: none; }
+.occasion-switch a.is-active { background: var(--brand); color: #fff; }
+.old-replies { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.old-reply { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.old-reply > div:first-child { display: grid; gap: 2px; }
+.old-reply-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.old-reply-actions select { min-width: min(260px, 100%); }
+
 /* ── Guests → Invitation: the couple's preview ─────────────────────────────────────────────── */
 .invite-preview { display: grid; gap: 14px; }
 .invite-preview-bar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }

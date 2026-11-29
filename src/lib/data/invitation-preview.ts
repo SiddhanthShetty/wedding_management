@@ -3,7 +3,8 @@ import "server-only";
 import { authorizeWeddingOperation, AuthorizationDeniedError } from "@/lib/auth/access";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { draftConfig, loadInvitationEditor } from "@/lib/data/invitation-settings";
-import { invitationChecklist, previewInvitation, SAMPLE_FAMILY, type FunctionRecord, type ReplyRecord } from "@/lib/family-invites/preview";
+import { engagementChecklist, invitationChecklist, previewInvitation, SAMPLE_FAMILY, type FunctionRecord, type ReplyRecord } from "@/lib/family-invites/preview";
+import type { Occasion } from "@/lib/family-invites/rules";
 
 export type PreviewFamily = { id: string; name: string; code: string | null; linkOff: boolean };
 
@@ -12,14 +13,14 @@ export type PreviewFamily = { id: string; name: string; code: string | null; lin
  * (or the sample family's), and what's still missing. Reads with the member's own access (guest
  * list read; the events need Plan read, which the couple always has). Nothing is written.
  */
-export async function getInvitationPreview(weddingId: string, familyId: string | null) {
+export async function getInvitationPreview(weddingId: string, familyId: string | null, occasion: Occasion = "wedding") {
   const context = await authorizeWeddingOperation(weddingId, "guests", "read");
   const supabase = await createSupabaseServerClient();
   const [families, invites, functions, replies, editor] = await Promise.all([
     supabase.from("guest_households").select("id,name,invite_code,invite_max_guests,invite_removed_at").eq("wedding_id", weddingId).order("name"),
     supabase.from("family_function_invites").select("household_id,function_id").eq("wedding_id", weddingId),
     supabase.from("functions").select("id,name,function_type,description,function_date,start_time,end_time,venue_name,guest_map_url,dress_code,status,archived_at").eq("wedding_id", weddingId),
-    supabase.from("family_replies").select("household_id,attending,guest_count,function_ids,dietary,dietary_notes,message,updated_at").eq("wedding_id", weddingId),
+    supabase.from("family_replies").select("household_id,attending,guest_count,function_ids,dietary,dietary_notes,veg_count,nonveg_count,message,updated_at").eq("wedding_id", weddingId).eq("occasion", occasion),
     loadInvitationEditor(supabase, weddingId, context.membership.role),
   ]);
   // The preview shows the draft wording; family links show the published one.
@@ -41,6 +42,7 @@ export async function getInvitationPreview(weddingId: string, familyId: string |
     // Who replied and their phone are never shown on the invitation, so they aren't read here.
     reply: reply ? { ...(reply as unknown as Omit<ReplyRecord, "name" | "phone">), name: "", phone: "" } : null,
     wedding,
+    occasion,
   });
   return {
     families: list,
@@ -49,7 +51,10 @@ export async function getInvitationPreview(weddingId: string, familyId: string |
     canSeeFunctions,
     editor,
     config,
-    checklist: invitationChecklist({ config, functions: records, weddingDate: wedding.date, familiesWithoutLink: list.filter((family) => !family.code && !family.linkOff).length, canSeeFunctions }),
+    occasion,
+    /** The engagement card's own reply shape (veg / non-veg counts). */
+    engagementReply: reply ? { attending: Boolean(reply.attending), guest_count: Number(reply.guest_count), veg_count: (reply.veg_count as number | null) ?? null, nonveg_count: (reply.nonveg_count as number | null) ?? null, message: String(reply.message ?? "") } : null,
+    checklist: occasion === "engagement" ? engagementChecklist(records, list.filter((family) => !family.code && !family.linkOff).length) : invitationChecklist({ config, functions: records, weddingDate: wedding.date, familiesWithoutLink: list.filter((family) => !family.code && !family.linkOff).length, canSeeFunctions }),
   };
 }
 export type InvitationPreview = Awaited<ReturnType<typeof getInvitationPreview>>;
