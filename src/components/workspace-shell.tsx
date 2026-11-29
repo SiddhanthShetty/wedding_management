@@ -132,8 +132,8 @@ export function WorkspaceShell({ children, weddingName, displayName, role, modul
     <button className={`mobile-backdrop ${open ? "is-open" : ""}`} aria-label="Close navigation" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1} />
     <aside ref={sidebarRef} className={`sidebar ${open ? "is-open" : ""}`} aria-label="Menu" role={open ? "dialog" : undefined} aria-modal={open ? "true" : undefined}>
       <Link href="/overview" className="brand" aria-label="Wedding Desk home">
-        {/* The couple's SS monogram seal, from their invitation. */}
-        <Image src="/invite/seal.webp" width={72} height={72} alt="" aria-hidden="true" className="brand-seal" priority /><span className="brand-name">{branding?.coupleNames || "Wedding Desk"}</span>
+        {/* The couple's gold SS wax seal, from their engagement invitation. */}
+        <Image src="/brand/seal-gold.webp" width={88} height={88} alt="" aria-hidden="true" className="brand-seal" priority /><span className="brand-name">{branding?.coupleNames || "Wedding Desk"}</span>
       </Link>
       <div className="workspace-switcher">
         <span><span className="switch-title">{weddingName}</span><span className="switch-meta">Your wedding</span></span>
