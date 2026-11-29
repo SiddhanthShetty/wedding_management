@@ -1,5 +1,5 @@
 import type { MealCounts } from "@/lib/planning/meals";
-import { mealsByFunction } from "@/lib/family-invites/rules";
+import { mealsByFunction, occasionOf } from "@/lib/family-invites/rules";
 import type { LooseRow } from "@/lib/types/loose";
 import "server-only";
 import { AuthorizationDeniedError, authorizeWeddingOperation } from "@/lib/auth/access";
@@ -138,14 +138,20 @@ export async function getMealCounts(weddingId: string): Promise<Array<MealCounts
   const owner = context.membership.role === "owner" || context.membership.role === "co_owner";
   if (!owner && !context.moduleAccess.guests) return null;
   const supabase = await createSupabaseServerClient();
-  const [replies, households, functions] = await Promise.all([
+  const [replies, households, functions, general] = await Promise.all([
     supabase.from("family_replies").select("household_id,attending,guest_count,function_ids,dietary,veg_count,nonveg_count").eq("wedding_id", weddingId),
     supabase.from("guest_households").select("id,invite_removed_at").eq("wedding_id", weddingId),
-    supabase.from("functions").select("id,name,function_date,archived_at,status").eq("wedding_id", weddingId),
+    supabase.from("functions").select("id,name,function_type,function_date,archived_at,status").eq("wedding_id", weddingId),
+    // The engagement site's general-link replies, until each is matched to a family.
+    supabase.rpc("get_old_engagement_replies", { p_wedding_id: weddingId }),
   ]);
   if ([replies, households, functions].some((result) => result.error)) fail("Could not load meal counts.");
   const removed = new Set((households.data ?? []).filter((row) => row.invite_removed_at).map((row) => String(row.id)));
   const active = (functions.data ?? []).filter((fn) => !fn.archived_at && fn.status !== "cancelled").sort((a, b) => String(a.function_date ?? "9999").localeCompare(String(b.function_date ?? "9999")));
-  const counts = mealsByFunction(active.map((fn) => String(fn.id)), ((replies.data ?? []) as Array<{ household_id: string; attending: boolean; guest_count: number; function_ids: string[]; dietary: string; veg_count: number | null; nonveg_count: number | null }>).filter((row) => !removed.has(String(row.household_id))));
+  const engagementIds = active.filter((fn) => occasionOf(fn.function_type as string, fn.name as string) === "engagement").map((fn) => String(fn.id));
+  const generalReplies = ((general.error ? [] : general.data ?? []) as Array<{ attending: boolean; guests: number; dietary: string; matched_household_id: string | null }>)
+    .filter((row) => !row.matched_household_id && row.attending)
+    .map((row) => ({ attending: true, guest_count: row.guests, function_ids: engagementIds, dietary: "none", veg_count: row.dietary === "veg" ? row.guests : 0, nonveg_count: row.dietary === "non-veg" ? row.guests : 0 }));
+  const counts = mealsByFunction(active.map((fn) => String(fn.id)), [...((replies.data ?? []) as Array<{ household_id: string; attending: boolean; guest_count: number; function_ids: string[]; dietary: string; veg_count: number | null; nonveg_count: number | null }>).filter((row) => !removed.has(String(row.household_id))), ...generalReplies]);
   return active.map((fn, index) => ({ ...counts[index]!, name: String(fn.name), date: (fn.function_date as string | null) ?? null }));
 }

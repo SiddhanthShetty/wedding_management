@@ -1,55 +1,56 @@
-# The engagement in the app
+# The engagement
 
-**Pages:** each family's engagement card at `/i/<code>/engagement` (the same code as their wedding
-link); Guests → **Engagement / Wedding** switch; Guests → Invitation → Engagement preview.
-**Migrations:** `20261125230049` … `20261127231657` (the old engagement site's, copied from the live
-database so the repo matches it) and `20261130100000_engagement_occasion.sql` (new).
+**Guests see:** the engagement site, `https://sweekruti-siddhanth-engagement.vercel.app` (repository
+`engagement-invite`). The plain address is the general invitation; **`/f/<code>`** is one family's personal
+invitation, using the same 12-character code as the family's wedding link.
+**The couple use:** Guests → **Engagement** (sending and tracking), Guests → Invitation → Engagement (preview),
+Catering and Home. The engagement site's own replies page (`/replies.html`, password) keeps working.
+**Setting:** `ENGAGEMENT_SITE_URL` (optional; https only) if the site's address ever changes.
+**Migrations:** the engagement site's own five (`20261125230049` … `20261127231657`, copied from the live
+database), `20261130100000_engagement_occasion.sql` and `20261201100000_engagement_site_links.sql`.
 
-## For the couple
-- **Invite families to the engagement:** a function counts as the engagement when its type or name
-  mentions it (Engagement, Ring ceremony, Nischay, Sakharpuda). Tick it for a family under More → Events
-  and guests (both occasions' events are always listed there, so saving never drops the other's).
-- **Guests → Engagement:** the same families list, counts, Invite / Remind / Copy link, Send an update and
-  "Record their reply", for the engagement only. Invite sends the engagement card link with its own
-  WhatsApp wording; sends are recorded apart from the wedding's.
-- **Replies from the old link:** shown on the Engagement view until matched; "Save as their reply" saves
-  one as a family's engagement reply (suggested by phone number). The old site's tables aren't changed.
-- **Catering:** a meal for the Engagement function counts the families' engagement replies, with
-  veg / non-veg from their counts. **Home** shows both occasions' events; its totals follow the next one.
-- **Preview:** Guests → Invitation → Engagement shows any family's card; the reply form never sends.
-  "Still to fill in" lists what the card is missing (date, start time, venue, map link).
+## A family's personal invitation (`/f/<code>`)
+The site's card, with "Dear <family>," on the seal cover. The reply form says "Replying for <family>", stops
+the guest count at the family's limit (10 if none), and asks **how many of you are veg** (the rest are
+non-veg). The reply is saved as the family's engagement reply in the app; anyone in the family can change it
+from the link, and every version is kept. The link preview (WhatsApp) never shows the family's name. An
+unknown or replaced code shows the general invitation. With `?preview=1` nothing is ever sent (the app's
+preview uses this). Personal pages send no referrer and aren't indexed; each link can send at most 30 replies
+an hour.
 
-## For the family: `/i/<code>/engagement`
-The engagement site's card, rebuilt in the app: the gold seal cover with "Dear <family>," and "Tap to open
-· with music", the animated card, petals, music (the invitation's own track), Open in Maps, **Add to
-calendar** (`/i/<code>/engagement/calendar`, an .ics made from the function; three hours long when the end
-isn't after the start) and the reply: name, phone, coming or not, how many (up to the family's limit,
-default 10), **how many of them are veg** (non-veg is the rest), a message. Anyone in the family can change
-the reply from the link; every version is kept.
-The date, time and venue come from **Plan → Functions**: the venue's name is printed, then the text after
-its first comma as the address line. Names, music and the card's wording are fixed (from
-`src/config/invitation.ts`). Fonts are self-hosted, so guests' browsers contact no one else.
+## The general link and its replies page
+Unchanged for guests: name, phone, coming or not, how many, Veg / Non-veg, saved by phone number. In the app,
+Guests → Engagement shows these replies under **Replies from the general link** and counts the ones not yet
+matched to a family in "Guests coming", catering and Home. **Match to this family** (suggested by phone)
+saves the reply as that family's engagement reply, so it's counted once, with the family; **Undo match**
+reverses it. The replies page lists every reply: family replies (from a personal link or added in the app)
+and general-link replies (marked "matched" when they've been matched), with totals that count each once.
+
+## For the couple in the app
+- Invite families to the engagement under More → Events and guests (a function counts as the engagement when
+  its type or name mentions it). Both occasions' events are always listed there.
+- Guests → Engagement: Invite, Remind, Copy link and Send an update use the site's `/f/<code>` link; sends
+  are recorded apart from the wedding's. "Record their reply" asks how many are coming and how many are veg.
+- Guests → Invitation → Engagement shows the engagement site itself, opened as the chosen family, in preview
+  mode (the site allows only this app to show it in a frame).
+- Old app links (`/i/<code>/engagement`) forward to the site's `/f/<code>`.
+- The card's date, time and venue are written on the site itself; Plan → Functions holds the engagement's
+  details for updates, reminders and catering, so keep the two the same.
 
 ## Security and data
-- Same as the wedding link: 12-character codes, the publishable key only, rate-limited reads and replies,
-  `no-store` / `no-referrer` / `noindex` on `/i/*`. `get_family_engagement_invitation` and
-  `submit_family_engagement_reply` are callable by family links only (anon), check the code, and return
-  only the family's name, limit, engagement event and engagement reply.
-- `record_family_engagement_reply` and `get_old_engagement_replies` need guest edit access.
+- The site uses the publishable key only. `get_family_engagement_invitation` and
+  `submit_family_engagement_reply` are callable by anyone with a code (not by signed-in members directly),
+  check the code, and return only the family's name, limit, engagement event and engagement reply.
+- The general link's replies belong to the wedding set in `engagement_rsvp_settings.wedding_id`; only that
+  wedding's guest-list readers see them in the app, and only guest editors can match them.
 
-## Database impact (`20261130100000_engagement_occasion.sql`)
-- `family_replies` / `family_reply_history` gain `occasion` (existing rows: wedding) and `veg_count` /
-  `nonveg_count`; a family has one reply per occasion (primary key + occasion).
-- Existing wedding replies that listed the engagement are split: an engagement reply is saved with the same
-  answers, and the engagement is taken off the wedding reply (a wedding reply that listed only the
-  engagement is then removed; its answers live on in the engagement reply and the history).
-- The wedding link shows and accepts wedding events only; catering reads the reply for the meal's own
-  occasion; the desk's function list says each function's occasion.
-
-## After 10 December (not done yet)
-Redirect the old address (sweekruti-siddhanth-engagement.vercel.app) to the app, then, with approval, retire
-the old site's replies page, its password function and tables.
+## Database impact (`20261201100000_engagement_site_links.sql`)
+Additive: `engagement_rsvp_settings.wedding_id` (set to the wedding with the engagement),
+`engagement_rsvps.matched_household_id` / `matched_at`, a private `family_link_attempts` table (kept a day),
+`match_old_engagement_reply`, and replaced `get_old_engagement_replies`, `submit_family_engagement_reply`
+(hourly limit), `engagement_rsvp_list` (also lists family replies), and the catering counts (general-link
+replies included for the engagement). No reply is deleted.
 
 ## Checks
-`tests/engagement-db.test.ts` (database and access), `tests/engagement-rules.test.ts` (rules, card words,
-calendar file, preview). The test databases load pgcrypto, as on Supabase.
+`tests/engagement-db.test.ts` (database and access), `tests/engagement-rules.test.ts` (links, messages, reply
+rules, food counts, preview checklist).

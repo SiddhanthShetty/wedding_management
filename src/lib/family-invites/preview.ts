@@ -40,7 +40,7 @@ export function previewInvitation(input: {
   return { family: input.family.name, max_guests: input.family.max_guests, wedding: input.wedding, functions: inviteEvents(input.functions.filter((fn) => invited.has(fn.id)), occasion), reply: input.reply };
 }
 
-/** What's missing from the engagement card: its function's date, start time, venue and map link. */
+/** What's missing from the engagement function (used for updates, reminders and catering): date, start time, venue and map link. */
 export function engagementChecklist(functions: FunctionRecord[], familiesWithoutLink: number): ChecklistItem[] {
   const events = inviteEvents(functions, "engagement");
   if (!events.length) return [{ text: "No engagement function yet. Add one on Plan → Functions (type Engagement).", href: "/functions" }];
@@ -48,7 +48,6 @@ export function engagementChecklist(functions: FunctionRecord[], familiesWithout
   for (const event of events) {
     const missing = [!event.date && "date", !event.start_time && "start time", !event.venue && "venue", !event.map_url && "map link"].filter(Boolean);
     if (missing.length) items.push({ text: `${event.name}: no ${missing.join(", ").replace(/, ([^,]*)$/, " or $1")}.`, href: "/functions" });
-    if (event.venue && !event.venue.includes(",")) items.push({ text: `${event.name}: the card prints the venue's name, then the address after the first comma. Add the address after a comma (e.g. "The Brick House, Sector 6, Kharghar").`, href: "/functions" });
   }
   if (familiesWithoutLink > 0) items.push({ text: `${familiesWithoutLink} ${familiesWithoutLink === 1 ? "family has" : "families have"} no link yet: tap Make their link on the families list.`, href: "/guests/simple?occasion=engagement#families" });
   return items;

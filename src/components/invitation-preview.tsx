@@ -8,7 +8,7 @@ import { Card } from "@/components/ui";
 import { useRememberedState } from "@/components/use-remembered";
 import { inviteLink } from "@/lib/family-invites/rules";
 import { SAMPLE_FAMILY, type ChecklistItem } from "@/lib/family-invites/preview";
-import { OCCASION_LABELS, OCCASIONS, type Occasion } from "@/lib/family-invites/rules";
+import { DEFAULT_ENGAGEMENT_SITE, OCCASION_LABELS, OCCASIONS, type Occasion } from "@/lib/family-invites/rules";
 import type { PreviewFamily } from "@/lib/data/invitation-preview";
 
 const DEVICES = ["phone", "computer"] as const;
@@ -18,21 +18,24 @@ const DEVICES = ["phone", "computer"] as const;
  * page never sends replies), with a family picker, phone or computer width, quick actions and
  * the list of what's still missing.
  */
-export function InvitationPreviewPanel({ occasion = "wedding", families, selected, checklist, canSeeFunctions, eventCount, editor, draftVersion }: { occasion?: Occasion; families: PreviewFamily[]; selected: string; checklist: ChecklistItem[]; canSeeFunctions: boolean; eventCount: number; editor?: ReactNode; draftVersion?: string | null }) {
+export function InvitationPreviewPanel({ occasion = "wedding", engagementSite = DEFAULT_ENGAGEMENT_SITE, families, selected, checklist, canSeeFunctions, eventCount, editor, draftVersion }: { occasion?: Occasion; engagementSite?: string; families: PreviewFamily[]; selected: string; checklist: ChecklistItem[]; canSeeFunctions: boolean; eventCount: number; editor?: ReactNode; draftVersion?: string | null }) {
   const router = useRouter();
   const [device, setDevice] = useRememberedState("invitation-device", "phone", DEVICES, false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const family = families.find((item) => item.id === selected) ?? null;
   // Relative, so the server and the browser render the same address.
-  const link = family?.code && !family.linkOff ? `/i/${family.code}${occasion === "engagement" ? "/engagement" : ""}` : null;
+  const link = family?.code && !family.linkOff ? (occasion === "engagement" ? `${engagementSite}/f/${family.code}` : `/i/${family.code}`) : null;
   // The draft's save time is in the address, so the preview reloads after each save.
-  const src = `/invitation-preview?family=${encodeURIComponent(selected)}&occasion=${occasion}${draftVersion ? `&v=${encodeURIComponent(draftVersion)}` : ""}`;
+  // The engagement card is the engagement site itself, opened for the family in its preview mode (replies aren't sent).
+  const src = occasion === "engagement"
+    ? `${engagementSite}/${family?.code && !family.linkOff ? `f/${family.code}` : ""}?preview=1`
+    : `/invitation-preview?family=${encodeURIComponent(selected)}${draftVersion ? `&v=${encodeURIComponent(draftVersion)}` : ""}`;
   const at = (next: { family?: string; occasion?: Occasion }) => `/guests/invitation?family=${encodeURIComponent(next.family ?? selected)}&occasion=${next.occasion ?? occasion}`;
 
   const copy = async () => {
     if (!family?.code) return;
-    const full = inviteLink(window.location.origin, family.code, occasion);
+    const full = inviteLink(window.location.origin, family.code, occasion, engagementSite);
     try { await navigator.clipboard.writeText(full); setCopied(true); setCopyError(""); window.setTimeout(() => setCopied(false), 2000); }
     catch { setCopyError(`Copy didn't work. The link is ${full}`); }
   };

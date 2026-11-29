@@ -4,7 +4,7 @@ import { AuthorizationDeniedError, authorizeWeddingOperation } from "@/lib/auth/
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isDuplicateSubmission } from "@/lib/data/travel";
 import { instantToLocalDate } from "@/lib/planning/local-time";
-import { deskTotals, familyRows, functionHeadcounts, newInviteCode, sortFamilies, withoutLink, type DeskFamily, type DeskInvite, type DeskMessage, type DeskReply, type Occasion } from "@/lib/family-invites/rules";
+import { deskTotals, engagementSiteFrom, familyRows, functionHeadcounts, newInviteCode, sortFamilies, withoutLink, type DeskFamily, type DeskInvite, type DeskMessage, type DeskReply, type Occasion } from "@/lib/family-invites/rules";
 import type { CheckedFamily } from "@/lib/planning/family-entries";
 
 type FamilyDetailsRecord = { contact_name: string; contact_email: string; family_side: string; address: string; notes: string };
@@ -87,6 +87,8 @@ export async function getInviteDesk(weddingId: string, occasion: Occasion = "wed
     coupleNames: [wedding.data?.partner_one_display_name, wedding.data?.partner_two_display_name].filter(Boolean).join(" & ") || context.wedding.name,
     familySideLabels: { couple_one: context.wedding.partner_one_display_name.trim() || "Couple one", couple_two: context.wedding.partner_two_display_name.trim() || "Couple two", shared: "Both sides", unknown: "Not sure" },
     occasion,
+    /** Where engagement cards live (a setting; the engagement site by default). */
+    engagementSite: engagementSiteFrom(process.env.ENGAGEMENT_SITE_URL),
     /** This occasion's events: counts, updates and the reply form. */
     functions: active.map((fn) => ({ id: fn.id, name: fn.name, date: fn.function_date, time: fn.start_time, venue: fn.venue_name })),
     /** Every event, for choosing a family's events (saving replaces all of them). */
@@ -167,13 +169,33 @@ export async function recordFamilyEngagementReply(weddingId: string, householdId
   return data as { status: "saved" | "invalid"; field?: string };
 }
 
-/** Replies left on the old engagement site, to match to families (guest editors only). */
-export type OldEngagementReply = { id: string; name: string; phone: string; attending: boolean; guests: number; dietary: string; message: string; updated_at: string };
+/** Replies from the engagement site's general link (its replies page), for anyone who can see the guest list. */
+export type OldEngagementReply = { id: string; name: string; phone: string; attending: boolean; guests: number; dietary: string; message: string; updated_at: string; matched_household_id: string | null; matched_family: string | null };
 export async function getOldEngagementReplies(weddingId: string): Promise<OldEngagementReply[]> {
-  const { supabase } = await editor(weddingId);
+  await authorizeWeddingOperation(weddingId, "guests", "read");
+  const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.rpc("get_old_engagement_replies", { p_wedding_id: weddingId });
-  check(error, "Could not load the old engagement replies.");
+  check(error, "Could not load the engagement site's replies.");
   return (data ?? []) as OldEngagementReply[];
+}
+
+/** General-link replies not yet matched to a family: counted alongside the families' replies. */
+export function generalLinkTotals(replies: OldEngagementReply[]) {
+  const open = replies.filter((reply) => !reply.matched_household_id);
+  const coming = open.filter((reply) => reply.attending);
+  return {
+    replies: open.length, coming: coming.reduce((total, reply) => total + reply.guests, 0),
+    veg: coming.filter((reply) => reply.dietary === "veg").reduce((total, reply) => total + reply.guests, 0),
+    nonveg: coming.filter((reply) => reply.dietary === "non-veg").reduce((total, reply) => total + reply.guests, 0),
+  };
+}
+
+/** Matches a general-link reply to a family (saved as their engagement reply), or undoes it with null. */
+export async function matchOldEngagementReply(weddingId: string, rsvpId: string, householdId: string | null) {
+  const { supabase } = await editor(weddingId);
+  const { data, error } = await supabase.rpc("match_old_engagement_reply", { p_wedding_id: weddingId, p_rsvp_id: rsvpId, p_household_id: householdId });
+  check(error, "Couldn't save this. Nothing was changed; refresh and try again.");
+  return data as { status: "saved" | "invalid"; field?: string };
 }
 
 /**

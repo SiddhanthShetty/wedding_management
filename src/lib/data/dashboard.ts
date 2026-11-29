@@ -8,7 +8,7 @@ import { listWeddingTasks } from "@/lib/data/tasks";
 import { listWeddingDecisions } from "@/lib/data/decisions";
 import { listWeddingSuppliers } from "@/lib/data/suppliers";
 import { getFinanceDashboard } from "@/lib/data/finance";
-import { getInviteDesk } from "@/lib/data/family-invites";
+import { getInviteDesk, generalLinkTotals, getOldEngagementReplies } from "@/lib/data/family-invites";
 import { getCateringWorkspace } from "@/lib/data/catering";
 import { getTravelWorkspace } from "@/lib/data/travel";
 import { getOperationsWorkspace } from "@/lib/data/operations";
@@ -87,11 +87,13 @@ export const loadRsvpSection = cache(async (weddingId: string) => {
   return section(context, "guests", async () => {
     // Families reply once per occasion: "yes" counts people coming, the rest count families. The totals
     // follow the next occasion still to come (the engagement until it has passed, then the wedding).
-    const [engagement, wedding] = await Promise.all([getInviteDesk(weddingId, "engagement"), getInviteDesk(weddingId, "wedding")]);
+    const [engagement, wedding, general] = await Promise.all([getInviteDesk(weddingId, "engagement"), getInviteDesk(weddingId, "wedding"), getOldEngagementReplies(weddingId).catch(() => [])]);
     const upcoming = engagement.totals.invited > 0 && (!engagement.weddingDate || engagement.weddingDate >= engagement.today) ? engagement : wedding;
+    // The engagement also counts its site's general-link replies not yet matched to a family.
+    const extra = upcoming.occasion === "engagement" ? generalLinkTotals(general).coming : 0;
     const dates = new Map([...engagement.functions, ...wedding.functions].map((fn) => [fn.id, fn.date]));
     return {
-      families: wedding.families.length, invited: upcoming.totals.invited, replied: upcoming.totals.replied, coming: upcoming.totals.coming,
+      families: wedding.families.length, invited: upcoming.totals.invited, replied: upcoming.totals.replied, coming: upcoming.totals.coming + extra,
       occasion: upcoming.occasion,
       functions: [...engagement.headcounts, ...wedding.headcounts].filter((fn) => fn.families > 0).map((fn) => ({ id: fn.id, name: fn.name, date: dates.get(fn.id) ?? null, invited: fn.families, yes: fn.people, no: fn.notComing, pending: fn.waiting })),
     };

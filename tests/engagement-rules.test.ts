@@ -1,7 +1,6 @@
 /** Engagement rules: occasions, links and messages, the reply form, food counts, the card's words and its calendar file. */
 import { describe, expect, it } from "vitest";
-import { engagementReplySchema, foodText, inviteLink, mealsByFunction, occasionMessage, occasionOf, parseOccasion } from "../src/lib/family-invites/rules";
-import { cardDate, cardTime, engagementIcs, venueParts } from "../src/lib/invite/engagement";
+import { DEFAULT_ENGAGEMENT_SITE, engagementReplySchema, engagementSiteFrom, foodText, inviteLink, mealsByFunction, occasionMessage, occasionOf, parseOccasion } from "../src/lib/family-invites/rules";
 import { engagementChecklist, inviteEvents, type FunctionRecord } from "../src/lib/family-invites/preview";
 
 const fn = (id: string, name: string, type: string, overrides: Partial<FunctionRecord> = {}): FunctionRecord => ({
@@ -18,9 +17,17 @@ describe("occasions, links and messages", () => {
     expect(parseOccasion("other")).toBe("wedding");
   });
 
-  it("gives each family one code for both occasions", () => {
+  it("gives each family one code: the wedding link here, the engagement card on the engagement site", () => {
     expect(inviteLink("https://app.example/", "ABCDEFGHJKLM")).toBe("https://app.example/i/ABCDEFGHJKLM");
-    expect(inviteLink("https://app.example", "ABCDEFGHJKLM", "engagement")).toBe("https://app.example/i/ABCDEFGHJKLM/engagement");
+    expect(inviteLink("https://app.example", "ABCDEFGHJKLM", "engagement")).toBe("https://sweekruti-siddhanth-engagement.vercel.app/f/ABCDEFGHJKLM");
+    expect(inviteLink("https://app.example", "ABCDEFGHJKLM", "engagement", "https://engagement.example")).toBe("https://engagement.example/f/ABCDEFGHJKLM");
+  });
+
+  it("only takes an https engagement site address, without a path", () => {
+    expect(engagementSiteFrom("https://engagement.example/some/path")).toBe("https://engagement.example");
+    expect(engagementSiteFrom("http://engagement.example")).toBe(DEFAULT_ENGAGEMENT_SITE);
+    expect(engagementSiteFrom("javascript:alert(1)")).toBe(DEFAULT_ENGAGEMENT_SITE);
+    expect(engagementSiteFrom(undefined)).toBe(DEFAULT_ENGAGEMENT_SITE);
   });
 
   it("writes the engagement invitation, and the same reminder for both", () => {
@@ -67,29 +74,6 @@ describe("food", () => {
   });
 });
 
-describe("the card's words", () => {
-  it("prints the date, time and venue from Plan → Functions", () => {
-    expect(cardDate("2026-12-10")).toEqual({ weekday: "THURSDAY", day: 10, suffix: "th", monthYear: "DECEMBER 2026" });
-    expect([1, 2, 3, 11, 12, 13, 21, 22, 23].map((d) => cardDate(`2026-12-${String(d).padStart(2, "0")}`)!.suffix)).toEqual(["st", "nd", "rd", "th", "th", "th", "st", "nd", "rd"]);
-    expect(cardDate(null)).toBeNull();
-    expect(cardTime("11:45:00")).toBe("11:45 AM ONWARDS");
-    expect(cardTime("12:05")).toBe("12:05 PM ONWARDS");
-    expect(cardTime("00:30")).toBe("12:30 AM ONWARDS");
-    expect(venueParts("The Brick House, Sector 6, Kharghar, Panvel")).toEqual({ title: "THE BRICK HOUSE", line: "Sector 6, Kharghar, Panvel" });
-    expect(venueParts("The Brick House")).toEqual({ title: "THE BRICK HOUSE", line: "" });
-    expect(venueParts("  ")).toBeNull();
-  });
-
-  it("makes a calendar event in India time, three hours long when the end isn't after the start", () => {
-    const ics = engagementIcs({ uid: "u1", title: "Sweekruti & Siddhanth · Engagement", date: "2026-12-10", start: "11:45:00", end: "03:30:00", timeZone: "Asia/Kolkata", venue: "The Brick House, Sector 6; Kharghar", mapUrl: "https://maps.app.goo.gl/x", now: new Date("2026-11-30T00:00:00Z") });
-    expect(ics).toContain("DTSTART:20261210T061500Z\r\nDTEND:20261210T091500Z");
-    expect(ics).toContain("LOCATION:The Brick House\\, Sector 6\\; Kharghar");
-    expect(ics).toContain("URL:https://maps.app.goo.gl/x");
-    expect(ics.split("\r\n").every((line) => line.length <= 75)).toBe(true);
-    expect(engagementIcs({ uid: "u2", title: "E", date: "2026-12-10", start: "11:45", end: "15:30", timeZone: "Asia/Kolkata", venue: null, mapUrl: "javascript:alert(1)" })).not.toContain("URL:");
-  });
-});
-
 describe("the engagement preview", () => {
   it("keeps the engagement off the wedding invitation and lists what the card is missing", () => {
     const functions = [fn("e", "Engagement", "Engagement"), fn("w", "Muhurtham", "Wedding", { function_date: "2027-12-24" })];
@@ -98,7 +82,6 @@ describe("the engagement preview", () => {
     expect(engagementChecklist(functions, 0)).toEqual([]);
     expect(engagementChecklist([fn("e", "Engagement", "Engagement", { start_time: null, guest_map_url: null, venue_name: "The Brick House" })], 2).map((item) => item.text)).toEqual([
       "Engagement: no start time or map link.",
-      "Engagement: the card prints the venue's name, then the address after the first comma. Add the address after a comma (e.g. \"The Brick House, Sector 6, Kharghar\").",
       "2 families have no link yet: tap Make their link on the families list.",
     ]);
     expect(engagementChecklist([functions[1]!], 0)[0]!.text).toMatch(/No engagement function yet/);

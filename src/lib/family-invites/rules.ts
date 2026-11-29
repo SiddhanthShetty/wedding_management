@@ -35,8 +35,19 @@ export const occasionOf = (type: string | null | undefined, name: string | null 
   /(engage|nischay|nishchay|sakharpuda|ring ceremony)/.test(`${type ?? ""} ${name ?? ""}`.toLowerCase()) ? "engagement" : "wedding";
 export const parseOccasion = (value: unknown): Occasion => (value === "engagement" ? "engagement" : "wedding");
 
-/** The family's link: /i/<code> for the wedding, /i/<code>/engagement for the engagement card. */
-export const inviteLink = (origin: string, code: string, occasion: Occasion = "wedding") => `${origin.replace(/\/+$/, "")}/i/${code}${occasion === "engagement" ? "/engagement" : ""}`;
+/** The engagement site, where each family's engagement card lives at /f/<code>. */
+export const DEFAULT_ENGAGEMENT_SITE = "https://sweekruti-siddhanth-engagement.vercel.app";
+/** A safe engagement site address from a setting: https only, no path; else the default. */
+export function engagementSiteFrom(value: string | undefined | null): string {
+  try {
+    const url = new URL(String(value ?? "").trim());
+    return url.protocol === "https:" && !url.username && !url.password ? url.origin : DEFAULT_ENGAGEMENT_SITE;
+  } catch { return DEFAULT_ENGAGEMENT_SITE; }
+}
+
+/** The family's link: this app's /i/<code> for the wedding; the engagement site's /f/<code> for the engagement. */
+export const inviteLink = (origin: string, code: string, occasion: Occasion = "wedding", engagementSite: string = DEFAULT_ENGAGEMENT_SITE) =>
+  occasion === "engagement" ? `${engagementSite.replace(/\/+$/, "")}/f/${code}` : `${origin.replace(/\/+$/, "")}/i/${code}`;
 
 // ── Messages (English, as on the invitation site) ─────────────────────────
 

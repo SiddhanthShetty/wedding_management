@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { DRIVE_CSP, driveConfigFrom } from "./src/lib/sheets/drive";
+import { engagementSiteFrom } from "./src/lib/family-invites/rules";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -12,6 +13,7 @@ const isDev = process.env.NODE_ENV === "development";
 // Sheets → "From Google Drive": Google's chooser and sign-in are allowed only when its settings are
 // present at build time (add them in Vercel, then redeploy).
 const drive = driveConfigFrom(process.env) ? DRIVE_CSP : null;
+const engagementSite = engagementSiteFrom(process.env.ENGAGEMENT_SITE_URL);
 const extra = (key: keyof typeof DRIVE_CSP) => (drive ? ` ${drive[key].join(" ")}` : "");
 const csp = [
   "default-src 'self'",
@@ -21,7 +23,8 @@ const csp = [
   "media-src 'self' blob:",
   "font-src 'self' data:",
   `connect-src 'self'${extra("connect")}`,
-  ...(drive ? [`frame-src 'self'${extra("frame")}`] : []),
+  // Guests → Invitation previews the engagement site in a frame; Google Drive's chooser when it's set up.
+  `frame-src 'self' ${engagementSite}${extra("frame")}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

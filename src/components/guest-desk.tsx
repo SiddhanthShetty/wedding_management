@@ -17,7 +17,10 @@ import { formatDate } from "@/lib/format";
 
 type Status = { message?: string; error?: string };
 
-export function GuestDesk({ desk }: { desk: InviteDesk }) {
+/** Replies from the engagement site's general link not yet matched to a family (Engagement only). */
+type GeneralTotals = { replies: number; coming: number; veg: number; nonveg: number };
+
+export function GuestDesk({ desk, general }: { desk: InviteDesk; general?: GeneralTotals }) {
   // A deleted family's row disappears, so its confirmation is shown above the list instead.
   const [notice, setNotice] = useState("");
   const download = () => {
@@ -38,8 +41,9 @@ export function GuestDesk({ desk }: { desk: InviteDesk }) {
       <Tile label={`Families invited to the ${label}`} value={desk.totals.invited} />
       <Tile label="Replied" value={desk.totals.replied} />
       <Tile label="Not yet replied" value={desk.totals.waiting} />
-      <Tile label="Guests coming" value={desk.totals.coming} />
+      <Tile label="Guests coming" value={desk.totals.coming + (general?.coming ?? 0)} />
     </div>
+    {general && general.replies > 0 && <p className="field-help" role="note">Guests coming includes {general.coming} from {general.replies} {general.replies === 1 ? "reply" : "replies"} on the engagement site&apos;s general link ({general.veg} veg, {general.nonveg} non-veg), not yet matched to a family. Match them below so each is counted once, with the family.</p>}
     <WhenToSend desk={desk} />
     {desk.canEdit ? <AddFamilies desk={desk} /> : <p className="field-help" role="note">You can see the list. To add families or send invitations, ask the couple to let you change guests.</p>}
     <Card id="families" title="Families" subtitle="Each family has one link that never changes. Families who haven't replied are at the top."
@@ -161,7 +165,7 @@ function FamilyActions({ desk, row, onDeleted }: { desk: InviteDesk; row: Family
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [status, setStatus] = useState<Status>({});
-  const linkFor = (code: string) => inviteLink(window.location.origin, code, desk.occasion);
+  const linkFor = (code: string) => inviteLink(window.location.origin, code, desk.occasion, desk.engagementSite);
   /** Opens WhatsApp with the message (from the tap itself, so browsers allow it) and records the send. */
   const send = (kind: "invite" | "remind") => {
     if (!row.code) return;
@@ -334,7 +338,7 @@ function SendUpdate({ desk }: { desk: InviteDesk }) {
   const problem = !message.trim() ? "Write the message first." : null;
   const send = (row: FamilyRow) => {
     if (!row.code) return;
-    const link = inviteLink(window.location.origin, row.code, desk.occasion);
+    const link = inviteLink(window.location.origin, row.code, desk.occasion, desk.engagementSite);
     const text = fillUpdate(message, row.name, link);
     window.open(whatsappLink(row.phone, text).url, "_blank", "noopener,noreferrer");
     void recordFamilySendAction({ weddingId: desk.weddingId, householdId: row.id, kind: "update", message: text, link, functionId }).then((result) => setSent((current) => ({ ...current, [row.id]: result })));

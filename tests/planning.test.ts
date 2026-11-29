@@ -425,7 +425,7 @@ describe("per-function catering counts, guarantees and snapshots",()=>{
   it("counts families invited and people coming from family replies, with manual staff/vendor meals once",async()=>{
     const {serviceId}=await createCateringFixture();
     const counts=await db.query<{c:Record<string,unknown>}>("select public.get_catering_family_counts($1,$2) c",[WEDDING_A,serviceId]);
-    expect(counts.rows[0]!.c).toEqual({invited_families:3,replied_families:2,coming_people:3,families:[{name:"Rao family",people:3,dietary:"vegetarian",veg:null,nonveg:null}]});
+    expect(counts.rows[0]!.c).toEqual({invited_families:3,replied_families:2,general_replies:0,coming_people:3,families:[{name:"Rao family",people:3,dietary:"vegetarian",veg:null,nonveg:null}]});
     const diet=await db.query<{d:Record<string,unknown>}>("select public.get_catering_dietary_summary($1,$2) d",[WEDDING_A,serviceId]);
     expect(diet.rows[0]!.d).toEqual({preferences:[{preference:"vegetarian",count:3}],assistance_count:1});
     const snapId=await db.query<{id:string}>("select public.capture_catering_count_snapshot($1,$2) id",[WEDDING_A,serviceId]);

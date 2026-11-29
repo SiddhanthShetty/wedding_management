@@ -1,21 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { recordFamilyEngagementReplyAction } from "@/app/actions/family-invites";
+import { matchOldEngagementReplyAction } from "@/app/actions/family-invites";
 import { Button, Card } from "@/components/ui";
 import type { InviteDesk, OldEngagementReply } from "@/lib/data/family-invites";
 
 const digits = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 
 /**
- * Replies left on the old engagement site (one shared link, matched by phone). Each can be saved
- * as a family's engagement reply here; the old site's own records aren't changed.
+ * Replies from the engagement site's general link (its replies page keeps working). Each counts in the
+ * totals until it's matched to a family; matching saves it as that family's engagement reply, so it's
+ * counted once, with the family. The site's own records are kept.
  */
 export function OldEngagementReplies({ desk, replies }: { desk: InviteDesk; replies: OldEngagementReply[] }) {
   const invited = desk.families.filter((row) => !row.removed && row.functionIds.length > 0);
-  return <Card title="Replies from the old engagement link" subtitle="These came through the shared link before personal links. Save each one as a family's reply so it's counted here.">
-    {!invited.length ? <p className="field-help">Invite families to the engagement first (More → Events and guests), then match these replies to them.</p>
-      : <ul className="old-replies">{replies.map((reply) => <OldReply key={reply.id} desk={desk} reply={reply} families={invited} />)}</ul>}
+  const open = replies.filter((reply) => !reply.matched_household_id).length;
+  return <Card id="general-link" title="Replies from the general link" subtitle={`From the engagement site's own link and replies page. ${open ? `${open} not yet matched to a family.` : "All matched to families."}`}>
+    {desk.canEdit && !invited.length && <p className="field-help">Invite families to the engagement first (More → Events and guests), then match these replies to them.</p>}
+    <ul className="old-replies">{replies.map((reply) => <OldReply key={reply.id} desk={desk} reply={reply} families={invited} />)}</ul>
   </Card>;
 }
 
@@ -25,28 +27,29 @@ function OldReply({ desk, reply, families }: { desk: InviteDesk; reply: OldEngag
   const [status, setStatus] = useState<{ message?: string; error?: string }>({});
   const [busy, setBusy] = useState(false);
   const chosen = families.find((row) => row.id === family);
-  const save = async () => {
-    if (!chosen) return;
+  const run = async (householdId: string | null) => {
     setBusy(true);
-    const result = await recordFamilyEngagementReplyAction({ weddingId: desk.weddingId, householdId: chosen.id, attending: reply.attending, guestCount: reply.attending ? reply.guests : 0, vegCount: reply.attending && reply.dietary === "veg" ? reply.guests : 0, message: reply.message.slice(0, 1000) });
+    setStatus(await matchOldEngagementReplyAction({ weddingId: desk.weddingId, rsvpId: reply.id, householdId }));
     setBusy(false);
-    setStatus(result.message ? { message: `Saved as ${chosen.name}'s engagement reply.` } : result);
   };
-  const id = `old-${reply.id}`;
+  const id = `general-${reply.id}`;
   return <li className="old-reply">
     <div>
       <strong>{reply.name}</strong> <span className="table-secondary">{reply.phone}</span>
       <span className="table-secondary">{reply.attending ? `Coming, ${reply.guests}${reply.dietary === "veg" ? " · veg" : reply.dietary === "non-veg" ? " · non-veg" : ""}` : "Not coming"}{reply.message ? ` · “${reply.message.slice(0, 120)}”` : ""}</span>
+      {reply.matched_household_id && <span className="status status-confirmed"><span aria-hidden="true">✓</span>Matched to {reply.matched_family ?? "a family"}</span>}
     </div>
-    <div className="old-reply-actions">
-      <label className="sr-only" htmlFor={id}>Family for {reply.name}</label>
-      <select id={id} className="field-control" value={family} onChange={(event) => { setFamily(event.target.value); setStatus({}); }}>
-        <option value="">Choose their family…</option>
-        {families.map((row) => <option key={row.id} value={row.id}>{row.name}{row.id === suggested?.id ? " (same phone)" : ""}{row.reply ? " · already replied" : ""}</option>)}
-      </select>
-      <Button type="button" variant="secondary" disabled={!chosen || busy} onClick={save}>{busy ? "Saving…" : "Save as their reply"}</Button>
-    </div>
-    {chosen?.reply && !status.message && <p className="field-help">{chosen.name} already has an engagement reply; saving replaces it.</p>}
+    {desk.canEdit && (reply.matched_household_id
+      ? <div className="old-reply-actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => run(null)}>{busy ? "Saving…" : "Undo match"}</Button></div>
+      : families.length > 0 && <div className="old-reply-actions">
+        <label className="sr-only" htmlFor={id}>Family for {reply.name}</label>
+        <select id={id} className="field-control" value={family} onChange={(event) => { setFamily(event.target.value); setStatus({}); }}>
+          <option value="">Choose their family…</option>
+          {families.map((row) => <option key={row.id} value={row.id}>{row.name}{row.id === suggested?.id ? " (same phone)" : ""}{row.reply ? " · already replied" : ""}</option>)}
+        </select>
+        <Button type="button" variant="secondary" disabled={!chosen || busy} onClick={() => run(chosen!.id)}>{busy ? "Saving…" : "Match to this family"}</Button>
+      </div>)}
+    {!reply.matched_household_id && chosen?.reply && !status.message && <p className="field-help">{chosen.name} already has an engagement reply; matching replaces it with this one.</p>}
     {status.error && <p className="field-error" role="alert">{status.error}</p>}
     {status.message && <p className="field-success" role="status">{status.message}</p>}
   </li>;

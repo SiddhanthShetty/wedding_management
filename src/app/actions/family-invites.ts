@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AuthorizationDeniedError } from "@/lib/auth/access";
-import { addFamilies, deleteFamily, familyCode, FamilyInviteRuleError, recordFamilyEngagementReply, recordFamilyReply, recordFamilySend, setFamilyRemoved, updateFamily } from "@/lib/data/family-invites";
+import { addFamilies, deleteFamily, familyCode, FamilyInviteRuleError, matchOldEngagementReply, recordFamilyEngagementReply, recordFamilyReply, recordFamilySend, setFamilyRemoved, updateFamily } from "@/lib/data/family-invites";
 import { checkFamilyEntries, databaseProblem, MAX_FAMILIES_AT_ONCE, type EntryError, type FamilyEntry } from "@/lib/planning/family-entries";
 
 export type AddFamiliesState = { errors?: EntryError[]; error?: string; message?: string; at?: number };
@@ -122,4 +122,16 @@ export async function recordFamilyEngagementReplyAction(input: { weddingId: stri
     await refresh();
     return { message: "Engagement reply saved." };
   } catch (error) { return { error: failure(error, "Couldn't save this reply. Nothing was changed.") }; }
+}
+
+/** Matches a reply from the engagement site's general link to a family, or undoes the match (householdId null). */
+export async function matchOldEngagementReplyAction(input: { weddingId: string; rsvpId: string; householdId: string | null }): Promise<Result> {
+  const parsed = z.object({ weddingId: id, rsvpId: id, householdId: id.nullable() }).safeParse(input);
+  if (!parsed.success) return { error: "Choose a family and try again." };
+  try {
+    const result = await matchOldEngagementReply(parsed.data.weddingId, parsed.data.rsvpId, parsed.data.householdId);
+    if (result.status !== "saved") return { error: result.field === "events" ? "Invite that family to the engagement first (More → Events and guests)." : "Check the reply and try again." };
+    await refresh();
+    return { message: parsed.data.householdId ? "Saved as the family's engagement reply." : "Match undone." };
+  } catch (error) { return { error: failure(error, "Couldn't save this. Nothing was changed.") }; }
 }
