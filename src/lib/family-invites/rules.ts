@@ -75,7 +75,8 @@ function formatClock(time: string) {
 }
 
 export function engagementInviteMessage(family: string, link: string, couple: string): string {
-  return `Dear ${family},\n\nWith the blessings of our families, we warmly invite you to the Nishchaya (ನಿಶ್ಚಯ) of ${couple}.\n\nYour invitation, with the date, venue and a place to reply: ${link}`;
+  // The couple's own wording; *…* is bold in WhatsApp.
+  return `Dear ${family},\n\nWith the blessings of our elders and the love of our families, we invite you to be part of the engagement celebration of *${couple}*.\n\nYour invitation, including the date, venue and RSVP details:\n\n❤️ ${link}\n\nYour presence and blessings would mean a lot to us.`;
 }
 
 /** The invite or reminder message for an occasion. */
