@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AuthorizationDeniedError } from "@/lib/auth/access";
-import { addFamilies, deleteFamily, familyCode, FamilyInviteRuleError, matchOldEngagementReply, recordFamilyEngagementReply, recordFamilyReply, recordFamilySend, setFamilyRemoved, updateFamily } from "@/lib/data/family-invites";
+import { addFamilies, deleteFamily, importFamilies, familyCode, FamilyInviteRuleError, matchOldEngagementReply, recordFamilyEngagementReply, recordFamilyReply, recordFamilySend, setFamilyRemoved, updateFamily } from "@/lib/data/family-invites";
+import { importRequestSchema, recheckFamilies, type ImportFamily } from "@/lib/family-invites/import";
 import { checkFamilyEntries, databaseProblem, MAX_FAMILIES_AT_ONCE, type EntryError, type FamilyEntry } from "@/lib/planning/family-entries";
 
 export type AddFamiliesState = { errors?: EntryError[]; error?: string; message?: string; at?: number };
@@ -134,4 +135,30 @@ export async function matchOldEngagementReplyAction(input: { weddingId: string; 
     await refresh();
     return { message: parsed.data.householdId ? "Saved as the family's engagement reply." : "Match undone." };
   } catch (error) { return { error: failure(error, "Couldn't save this. Nothing was changed.") }; }
+}
+
+export type ImportFamiliesResult =
+  | { status: "saved"; families: Array<{ name: string; phone: string; code: string }> }
+  | { status: "repeat_file"; importedAt: string }
+  | { status: "problems"; problems: Array<{ index: number; messages: string[] }> }
+  | { status: "error"; error: string };
+
+/**
+ * Guests → Import from a sheet: adds the checked families in one step, each with its own link.
+ * Everything is checked again here and in the database; any problem means nothing is saved.
+ */
+export async function importFamiliesAction(input: { weddingId: string; fingerprint: string; sourceName: string; allowRepeat: boolean; families: ImportFamily[] }): Promise<ImportFamiliesResult> {
+  const parsed = importRequestSchema.safeParse(input);
+  if (!parsed.success) return { status: "error", error: parsed.error.issues.find((issue) => issue.path[0] === "families" && issue.path.length === 1)?.message ?? BROKEN };
+  const { families, problems } = recheckFamilies(parsed.data.families);
+  if (problems.length) return { status: "problems", problems };
+  try {
+    const result = await importFamilies(parsed.data.weddingId, { families, fingerprint: parsed.data.fingerprint, sourceName: parsed.data.sourceName, allowRepeat: parsed.data.allowRepeat });
+    if (result.status === "invalid") return { status: "problems", problems: result.errors.map((row) => ({ index: row.index, messages: [databaseProblem(row.code)] })) };
+    if (result.status === "saved") await refresh();
+    return result;
+  } catch (error) {
+    if (error instanceof FamilyInviteRuleError && /still on/.test(error.message)) return { status: "error", error: "An event in this import was cancelled or archived. Refresh the page and match the events again." };
+    return { status: "error", error: failure(error, "Couldn't import these families. Nothing was saved; refresh and try again.") };
+  }
 }

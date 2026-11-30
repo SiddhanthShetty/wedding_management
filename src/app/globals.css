@@ -1534,3 +1534,20 @@ html[data-cover] .invite-site #cover { position: fixed; inset: 0; z-index: 60; d
 .brand-seal { flex: 0 0 auto; width: 44px; height: 44px; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(60, 20, 10, .35)) drop-shadow(0 2px 4px rgba(94, 11, 18, .18)); }
 .auth-brand { display: grid; justify-items: center; gap: 10px; }
 .auth-seal { width: 88px; height: 88px; object-fit: contain; filter: drop-shadow(0 2px 2px rgba(60, 20, 10, .35)) drop-shadow(0 6px 12px rgba(94, 11, 18, .2)); }
+
+/* ── Guests: import families from a sheet ──────────────────────────────────────────────────── */
+.import-mapping { display: grid; gap: 10px 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.import-mapping .field-control { width: 100%; }
+.import-events { display: grid; gap: 8px; border: 0; margin: 4px 0 0; padding: 0; min-width: 0; }
+.import-notes { display: flex; flex-wrap: wrap; gap: 8px; }
+.import-counts { margin: 0; font-size: 14px; color: var(--ink); }
+.import-toggle { justify-self: start; width: fit-content; }
+.import-messages { margin: 0; padding-left: 18px; color: var(--rose); font-size: 13px; }
+.import-rows td { vertical-align: top; }
+.import-link { word-break: break-all; font-size: 12px; }
+.import-repeat { display: grid; justify-items: start; gap: 8px; border: 1px solid var(--gold-soft); border-radius: 10px; background: var(--gold-soft); padding: 10px 12px; font-size: 14px; }
+.import-repeat p { margin: 0; }
+.import-format { font-size: 13px; color: var(--ink-soft); }
+.import-format summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.import-format ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.field-success svg { vertical-align: -3px; margin-right: 4px; }

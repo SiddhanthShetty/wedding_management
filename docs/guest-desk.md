@@ -20,6 +20,8 @@ the per-person guest links are gone.
   number from 1 to 20; a name already on the list, or repeated in another row, is refused. All or
   nothing: if any box has a problem, nothing is added and everything typed stays. Each family also gets
   one contact person, named after the family, so messages and stays have someone to attach to.
+- **Import from a sheet** (button on Add families): a whole guest list from Excel, CSV, Google Drive or
+  Sheets, each family with its own side, events and link. See [family-import.md](family-import.md).
 - **When to send** (folded at the top): suggested dates counted back from the wedding date (invite 8
   weeks before, reminder 4, last call 2, an update 3 days before), each linking to the right place.
 - **Each row:** Invite (opens WhatsApp with the message and link; records "sent by you" in Messages),

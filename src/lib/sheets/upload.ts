@@ -14,7 +14,7 @@ export const replyJson = (status: number, body: Record<string, unknown>) => Next
  * Shared first steps of the Sheets upload routes: same origin, size before buffering, a file and a
  * wedding id, the caller allowed to add tables (checked by `authorize`), then the file read.
  */
-export async function readUploadedSheets(request: Request, authorize: (weddingId: string) => Promise<void>):
+export async function readUploadedSheets(request: Request, authorize: (weddingId: string) => Promise<void>, denied?: string):
   Promise<{ ok: true; form: FormData; weddingId: string; filename: string; file: File; sheets: RawSheet[] } | { ok: false; response: NextResponse }> {
   const fail = (status: number, message: string) => ({ ok: false as const, response: replyJson(status, { ok: false, message }) });
   if (!isSameOriginRequest(request.headers)) return fail(403, "Uploads must come from this app.");
@@ -33,13 +33,13 @@ export async function readUploadedSheets(request: Request, authorize: (weddingId
     const filename = file.name.replace(/[\u0000-\u001f\\/]/g, "").slice(0, 255) || "spreadsheet";
     return { ok: true, form, weddingId: weddingId.data, filename, file, sheets: await readSpreadsheet(bytes, filename) };
   } catch (error) {
-    return { ok: false, response: errorResponse(error) };
+    return { ok: false, response: errorResponse(error, denied) };
   }
 }
 
-export function errorResponse(error: unknown) {
+export function errorResponse(error: unknown, denied = "You can't add tables. Ask the couple for Plan edit access.") {
   if (error instanceof SheetRuleError) return replyJson(400, { ok: false, message: error.message });
   if (error instanceof AuthenticationRequiredError) return replyJson(401, { ok: false, message: "Sign in again to upload." });
-  if (error instanceof AuthorizationDeniedError) return replyJson(403, { ok: false, message: "You can't add tables. Ask the couple for Plan edit access." });
+  if (error instanceof AuthorizationDeniedError) return replyJson(403, { ok: false, message: denied });
   return replyJson(500, { ok: false, message: "Something went wrong. Nothing was saved; try again." });
 }

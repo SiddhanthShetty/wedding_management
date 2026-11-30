@@ -6,6 +6,7 @@ import { isDuplicateSubmission } from "@/lib/data/travel";
 import { instantToLocalDate } from "@/lib/planning/local-time";
 import { deskTotals, engagementSiteFrom, familyRows, functionHeadcounts, newInviteCode, sortFamilies, withoutLink, type DeskFamily, type DeskInvite, type DeskMessage, type DeskReply, type Occasion } from "@/lib/family-invites/rules";
 import type { CheckedFamily } from "@/lib/planning/family-entries";
+import type { ImportFamily } from "@/lib/family-invites/import";
 
 type FamilyDetailsRecord = { contact_name: string; contact_email: string; family_side: string; address: string; notes: string };
 /** A person in a family, for stays, rides and food details. */
@@ -220,4 +221,64 @@ export async function recordFamilySend(weddingId: string, input: { householdId: 
   if (isDuplicateSubmission(error)) return { recorded: 0 };
   check(error, "Could not record this.");
   return { recorded: data?.length ?? 0 };
+}
+
+/** Guest-list editors only (the import, the template and the links download). */
+export async function requireGuestEditor(weddingId: string) { await editor(weddingId); }
+
+/** What the import page needs: every active event, the side names and the families already listed. */
+export async function getImportContext(weddingId: string) {
+  const { context, supabase } = await editor(weddingId);
+  const [functions, families] = await Promise.all([
+    supabase.rpc("get_guest_function_references", { p_wedding_id: weddingId }),
+    supabase.from("guest_households").select("name").eq("wedding_id", weddingId),
+  ]);
+  check(functions.error, "Could not load the import.");
+  check(families.error, "Could not load the import.");
+  const events = ((functions.data ?? []) as Array<{ id: string; name: string; function_date: string | null; status: string; archived_at: string | null; occasion: Occasion | null }>)
+    .filter((fn) => !fn.archived_at && fn.status !== "cancelled")
+    .sort((a, b) => (a.function_date ?? "9999").localeCompare(b.function_date ?? "9999"))
+    .map((fn) => ({ id: fn.id, name: fn.name, date: fn.function_date, occasion: fn.occasion ?? "wedding" as Occasion }));
+  return {
+    weddingId,
+    events,
+    sideNames: { couple_one: context.wedding.partner_one_display_name.trim() || "Couple one", couple_two: context.wedding.partner_two_display_name.trim() || "Couple two" },
+    existingNames: (families.data ?? []).map((row) => String(row.name)),
+    engagementSite: engagementSiteFrom(process.env.ENGAGEMENT_SITE_URL),
+  };
+}
+export type ImportContext = Awaited<ReturnType<typeof getImportContext>>;
+
+/**
+ * Adds the imported families in one transaction, each with a new link code. Nothing is saved when
+ * the file was imported before (unless allowRepeat) or a name is already on the list.
+ */
+export async function importFamilies(weddingId: string, input: { families: ImportFamily[]; fingerprint: string; sourceName: string; allowRepeat: boolean }):
+  Promise<{ status: "repeat_file"; importedAt: string } | { status: "invalid"; errors: Array<{ index: number; code: string }> } | { status: "saved"; families: Array<{ name: string; phone: string; code: string }> }> {
+  const { supabase } = await editor(weddingId);
+  const rows = input.families.map((family) => ({ name: family.name, phone: family.phone, max_guests: family.maxGuests, code: newInviteCode(), side: family.side, function_ids: family.functionIds, address: family.address, notes: family.notes }));
+  const { data, error } = await supabase.rpc("import_families", { p_wedding_id: weddingId, p_families: rows, p_fingerprint: input.fingerprint, p_source_name: input.sourceName, p_allow_repeat: input.allowRepeat });
+  check(error, "Couldn't import these families. Nothing was saved; refresh and try again.");
+  const result = data as { status: "repeat_file"; imported_at: string } | { status: "invalid"; errors: Array<{ index: number; code: string }> } | { status: "saved"; families: Array<{ index: number; code: string }> };
+  if (result.status === "repeat_file") return { status: "repeat_file", importedAt: result.imported_at };
+  if (result.status === "invalid") return result;
+  return { status: "saved", families: result.families.map((row) => ({ name: rows[row.index]!.name, phone: rows[row.index]!.phone, code: row.code })) };
+}
+
+/** Every family with a working link, for the links download (guest-list editors only). */
+export async function getFamilyLinks(weddingId: string) {
+  const { supabase } = await editor(weddingId);
+  const [families, invites, functions] = await Promise.all([
+    supabase.from("guest_households").select("id,name,contact_phone,invite_code,invite_removed_at").eq("wedding_id", weddingId).not("invite_code", "is", null).is("invite_removed_at", null).order("name"),
+    supabase.from("family_function_invites").select("household_id,function_id").eq("wedding_id", weddingId),
+    supabase.rpc("get_guest_function_references", { p_wedding_id: weddingId }),
+  ]);
+  for (const result of [families, invites, functions]) check(result.error, "Could not load the links.");
+  const occasionOf = new Map(((functions.data ?? []) as Array<{ id: string; occasion: Occasion | null }>).map((fn) => [fn.id, fn.occasion ?? "wedding"]));
+  const occasions = new Map<string, Set<Occasion>>();
+  for (const row of (invites.data ?? []) as DeskInvite[]) { const occasion = occasionOf.get(row.function_id); if (occasion) (occasions.get(row.household_id) ?? occasions.set(row.household_id, new Set()).get(row.household_id)!).add(occasion); }
+  return {
+    engagementSite: engagementSiteFrom(process.env.ENGAGEMENT_SITE_URL),
+    families: (families.data ?? []).map((row) => ({ name: String(row.name), phone: String(row.contact_phone ?? ""), code: String(row.invite_code), occasions: [...(occasions.get(String(row.id)) ?? [])] })),
+  };
 }

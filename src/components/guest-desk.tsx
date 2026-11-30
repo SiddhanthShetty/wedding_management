@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Download, MessageCircle, Plus, Trash2, Users } from "lucide-react";
+import { Check, Copy, Download, FileSpreadsheet, MessageCircle, Plus, Trash2, Users } from "lucide-react";
 import { addFamiliesAction, deleteFamilyAction, familyCodeAction, recordFamilyEngagementReplyAction, recordFamilyReplyAction, recordFamilySendAction, setFamilyRemovedAction, updateFamilyAction, type AddFamiliesState } from "@/app/actions/family-invites";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { MealChoice } from "@/components/meal-choice";
@@ -47,7 +47,7 @@ export function GuestDesk({ desk, general }: { desk: InviteDesk; general?: Gener
     <WhenToSend desk={desk} />
     {desk.canEdit ? <AddFamilies desk={desk} /> : <p className="field-help" role="note">You can see the list. To add families or send invitations, ask the couple to let you change guests.</p>}
     <Card id="families" title="Families" subtitle="Each family has one link that never changes. Families who haven't replied are at the top."
-      action={desk.families.length ? <Button type="button" variant="secondary" onClick={download}><Download size={15} aria-hidden="true" /> Download CSV</Button> : undefined}>
+      action={desk.families.length ? <div className="sheet-sources">{desk.canEdit && <a className="button button-secondary" href="/guests/links" download><Download size={15} aria-hidden="true" /> Download links</a>}<Button type="button" variant="secondary" onClick={download}><Download size={15} aria-hidden="true" /> Download CSV</Button></div> : undefined}>
       {notice && <p className="auth-success" role="status">{notice}</p>}
       {!desk.families.length ? <EmptyState icon={<Users size={20} aria-hidden="true" />} title="No families yet" description={desk.canEdit ? "Paste your families above, one per line." : "Families appear here once the couple adds them."} />
         : <DataTable label="Families and their replies" className="stack-on-phone guest-desk-table" headers={["Family", "Phone", "Most guests", "Reply", "Sent", ""]}>
@@ -104,7 +104,8 @@ function AddFamilies({ desk }: { desk: InviteDesk }) {
     event.currentTarget.querySelector<HTMLElement>(`#family-${first.field}-${first.row}`)?.focus();
   };
   const filled = entries.some((entry) => entry.name.trim() || entry.phone.trim() || entry.guests.trim());
-  return <Card title="Add families" subtitle="Each family gets its own link. It greets them by name, and their reply shows up against their name below.">
+  return <Card title="Add families" subtitle="Each family gets its own link. It greets them by name, and their reply shows up against their name below."
+    action={<Link className="button button-secondary" href="/guests/import"><FileSpreadsheet size={15} aria-hidden="true" /> Import from a sheet</Link>}>
     {!desk.allFunctions.length ? <p className="field-help">Add your events first on <Link href="/functions">Plan → Functions</Link>, then come back to invite families to them.</p> : <form action={action} onSubmit={check} noValidate className="section-stack desk-add-form">
       <input type="hidden" name="weddingId" value={desk.weddingId} />
       <ol className="family-entries">{entries.map((entry, row) => {

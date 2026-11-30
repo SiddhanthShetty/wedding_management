@@ -46,7 +46,7 @@ export function phoneProblem(phone: string): string | null {
   return null;
 }
 
-function nameProblem(name: string): string | null {
+export function nameProblem(name: string): string | null {
   if (!name) return "Enter the family's name, for example “Rao family”.";
   if (name.length < 2) return "Use at least 2 letters.";
   if (name.length > MAX_FAMILY_NAME) return `Keep the name under ${MAX_FAMILY_NAME} characters.`;
@@ -55,7 +55,7 @@ function nameProblem(name: string): string | null {
   return null;
 }
 
-function guestsProblem(guests: string): string | null {
+export function guestsProblem(guests: string): string | null {
   if (!guests) return null;
   if (!/^\d+$/.test(guests)) return "Enter a whole number, like 4.";
   const n = Number(guests);
