@@ -106,7 +106,7 @@ function AddFamilies({ desk }: { desk: InviteDesk }) {
   const filled = entries.some((entry) => entry.name.trim() || entry.phone.trim() || entry.guests.trim());
   return <Card title="Add families" subtitle="Each family gets its own link. It greets them by name, and their reply shows up against their name below."
     action={<Link className="button button-secondary" href="/guests/import"><FileSpreadsheet size={15} aria-hidden="true" /> Import from a sheet</Link>}>
-    {!desk.allFunctions.length ? <p className="field-help">Add your events first on <Link href="/functions">Plan → Functions</Link>, then come back to invite families to them.</p> : <form action={action} onSubmit={check} noValidate className="section-stack desk-add-form">
+    {!desk.functions.length ? <p className="field-help">Add {desk.occasion === "engagement" ? "the engagement" : "your wedding events"} first on <Link href="/functions">Plan → Functions</Link>, then come back to invite families to {desk.occasion === "engagement" ? "it" : "them"}.</p> : <form action={action} onSubmit={check} noValidate className="section-stack desk-add-form">
       <input type="hidden" name="weddingId" value={desk.weddingId} />
       <ol className="family-entries">{entries.map((entry, row) => {
         const tidy = tidyPhone(entry.phone);
@@ -126,7 +126,7 @@ function AddFamilies({ desk }: { desk: InviteDesk }) {
       })}</ol>
       {entries.length < MAX_FAMILIES_AT_ONCE && <div><Button type="button" variant="secondary" onClick={() => setEntries((current) => [...current, emptyEntry()])}><Plus size={15} aria-hidden="true" /> Add another family</Button></div>}
       <fieldset className="starter-list family-invite-list"><legend className="field-label">Invite them to</legend>
-        {desk.allFunctions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" name="inviteTo" value={fn.id} checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}{fn.occasion === "engagement" ? " (engagement)" : ""}{fn.date ? ` · ${formatDate(fn.date, desk.timezone)}` : ""}</span></label>)}
+        {desk.functions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" name="inviteTo" value={fn.id} checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}{fn.date ? ` · ${formatDate(fn.date, desk.timezone)}` : ""}</span></label>)}
         {!chosen.length && <span className="field-error" role="alert">Choose at least one event.</span>}
       </fieldset>
       <div className="field desk-side"><label className="field-label" htmlFor="desk-side">Whose side</label>
@@ -222,20 +222,25 @@ function FamilyActions({ desk, row, onDeleted }: { desk: InviteDesk; row: Family
 }
 
 function EditFamily({ desk, row, onDone }: { desk: InviteDesk; row: FamilyRow; onDone: (result: Status) => void }) {
-  // Every event, both occasions: saving replaces all of the family's events.
-  const [chosen, setChosen] = useState<string[]>(desk.allInvites[row.id] ?? row.functionIds);
+  // Only this tab's events are shown; saving replaces all of the family's events, so the other
+  // occasion's invitations are sent back unchanged.
+  const here = new Set(desk.functions.map((fn) => fn.id));
+  const all = desk.allInvites[row.id] ?? row.functionIds;
+  const elsewhere = all.filter((id) => !here.has(id));
+  const [chosen, setChosen] = useState<string[]>(() => all.filter((id) => here.has(id)));
   const [max, setMax] = useState(row.maxGuests ? String(row.maxGuests) : "");
   const [busy, setBusy] = useState(false);
-  const save = async () => { setBusy(true); onDone(await updateFamilyAction(desk.weddingId, row.id, max ? Number(max) : null, chosen)); setBusy(false); };
+  const save = async () => { setBusy(true); onDone(await updateFamilyAction(desk.weddingId, row.id, max ? Number(max) : null, [...elsewhere, ...chosen])); setBusy(false); };
   return <div className="desk-panel">
     <fieldset className="starter-list"><legend className="field-label">Invited to</legend>
-      {desk.allFunctions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}{fn.occasion === "engagement" ? " (engagement)" : ""}</span></label>)}
+      {desk.functions.map((fn) => <label key={fn.id} className="checkbox-row"><input type="checkbox" checked={chosen.includes(fn.id)} onChange={(event) => setChosen((current) => event.target.checked ? [...current, fn.id] : current.filter((value) => value !== fn.id))} /><span>{fn.name}</span></label>)}
+      {!chosen.length && !elsewhere.length && <span className="field-error" role="alert">Choose at least one event.</span>}
     </fieldset>
     <div className="field"><label className="field-label" htmlFor={`max-${row.id}`}>Most guests</label>
       <select id={`max-${row.id}`} className="field-control" value={max} onChange={(event) => setMax(event.target.value)}>
         <option value="">Any number</option>{Array.from({ length: 20 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
       </select></div>
-    <div className="doc-actions"><Button type="button" disabled={busy || !chosen.length} onClick={save}>{busy ? "Saving…" : "Save"}</Button></div>
+    <div className="doc-actions"><Button type="button" disabled={busy || (!chosen.length && !elsewhere.length)} onClick={save}>{busy ? "Saving…" : "Save"}</Button></div>
   </div>;
 }
 

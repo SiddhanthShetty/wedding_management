@@ -27,8 +27,10 @@ reverses it. The replies page lists every reply: family replies (from a personal
 and general-link replies (marked "matched" when they've been matched), with totals that count each once.
 
 ## For the couple in the app
-- Invite families to the engagement under More → Events and guests (a function counts as the engagement when
-  its type or name mentions it). Both occasions' events are always listed there.
+- Invite families to the engagement on Guests → Engagement (a function counts as the engagement when its type
+  or name mentions it). Each tab lists only its own events under "Invite them to" and "Invited to": the
+  Engagement tab only the engagement, the Wedding tab every other event. Changing a family's events on one
+  tab keeps its invitations for the other.
 - Guests → Engagement: Invite, Remind, Copy link and Send an update use the site's `/f/<code>` link; sends
   are recorded apart from the wedding's. "Record their reply" asks how many are coming and how many are veg.
 - Guests → Invitation → Engagement shows the engagement site itself, opened as the chosen family, in preview

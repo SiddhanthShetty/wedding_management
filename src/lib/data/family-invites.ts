@@ -92,7 +92,7 @@ export async function getInviteDesk(weddingId: string, occasion: Occasion = "wed
     engagementSite: engagementSiteFrom(process.env.ENGAGEMENT_SITE_URL),
     /** This occasion's events: counts, updates and the reply form. */
     functions: active.map((fn) => ({ id: fn.id, name: fn.name, date: fn.function_date, time: fn.start_time, venue: fn.venue_name })),
-    /** Every event, for choosing a family's events (saving replaces all of them). */
+    /** Every event, both occasions (each tab lists only its own when choosing a family's events). */
     allFunctions: allActive.map((fn) => ({ id: fn.id, name: fn.name, date: fn.function_date, occasion: fn.occasion ?? "wedding" as Occasion })),
     allInvites,
     // When to send: counted back from the wedding date (the engagement's own date for the engagement).
