@@ -75,7 +75,7 @@ function formatClock(time: string) {
 }
 
 export function engagementInviteMessage(family: string, link: string, couple: string): string {
-  return `Dear ${family},\n\nWith the blessings of our families, we warmly invite you to the engagement ceremony of ${couple}.\n\nYour invitation, with the date, venue and a place to reply: ${link}`;
+  return `Dear ${family},\n\nWith the blessings of our families, we warmly invite you to the Nishchaya (ನಿಶ್ಚಯ) of ${couple}.\n\nYour invitation, with the date, venue and a place to reply: ${link}`;
 }
 
 /** The invite or reminder message for an occasion. */

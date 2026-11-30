@@ -31,7 +31,7 @@ describe("occasions, links and messages", () => {
   });
 
   it("writes the engagement invitation, and the same reminder for both", () => {
-    expect(occasionMessage("engagement", "invite", "Rao family", "LINK", "Sweekruti & Siddhanth")).toBe("Dear Rao family,\n\nWith the blessings of our families, we warmly invite you to the engagement ceremony of Sweekruti & Siddhanth.\n\nYour invitation, with the date, venue and a place to reply: LINK");
+    expect(occasionMessage("engagement", "invite", "Rao family", "LINK", "Sweekruti & Siddhanth")).toBe("Dear Rao family,\n\nWith the blessings of our families, we warmly invite you to the Nishchaya (ನಿಶ್ಚಯ) of Sweekruti & Siddhanth.\n\nYour invitation, with the date, venue and a place to reply: LINK");
     expect(occasionMessage("wedding", "invite", "Rao family", "LINK", "S & S")).toContain("to the wedding of S & S");
     expect(occasionMessage("engagement", "remind", "Rao family", "LINK", "S & S")).toBe(occasionMessage("wedding", "remind", "Rao family", "LINK", "S & S"));
   });
